@@ -1,0 +1,17 @@
+{
+  "default": [
+    "Architected and deployed {SKILL} solutions to streamline {PROCESS}, reducing latency/overhead by {X}%.",
+    "Integrated {SKILL} into existing production workflows across {N} services, improving reliability and maintainability.",
+    "Collaborated with cross-functional teams to implement {SKILL} best practices, accelerating delivery cycles by {X}%."
+  ],
+  "cybersecurity": [
+    "Conducted {SKILL} assessments across {N} production assets, identifying and remediating {X} critical vulnerabilities.",
+    "Automated {SKILL} monitoring and alerting workflows, cutting mean-time-to-detect (MTTD) by {X}%.",
+    "Enforced {SKILL} controls across cloud and application workloads, improving audit readiness and reducing policy drift."
+  ],
+  "data": [
+    "Built scalable {SKILL} pipelines processing {X}M+ records daily with 99.9% data accuracy.",
+    "Leveraged {SKILL} to model key user behaviors, driving a {X}% improvement in conversion/retention.",
+    "Optimized {SKILL} queries and storage partitions, reducing pipeline runtime by {X}%."
+  ]
+}
