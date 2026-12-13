@@ -63,7 +63,7 @@ export function Sidebar({
   ];
 
   return (
-    <aside className="no-print flex w-full flex-col justify-between border-b border-[#263345] bg-[#0F1722] lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:shrink-0 lg:border-r lg:border-b-0">
+    <aside className="no-print flex w-full flex-col border-b border-[#263345] bg-[#0F1722] lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0">
       <div>
         {/* Brand Header */}
         <div className="flex items-center justify-between border-b border-[#263345] px-5 py-4">
@@ -107,7 +107,7 @@ export function Sidebar({
         </div>
 
         {/* Studio Section Navigation */}
-        <nav aria-label="Studio sections" className="space-y-1 p-3">
+        <nav aria-label="Studio sections" className="space-y-1.5 p-3">
           <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wider text-[#94A3B8] uppercase">
             Workflow
           </div>
@@ -147,7 +147,7 @@ export function Sidebar({
         </nav>
 
         {/* Quick Actions */}
-        <div className="space-y-1.5 border-t border-[#263345] p-3">
+        <div className="space-y-2 border-t border-[#263345] p-3">
           <div className="px-2.5 pb-1 text-[11px] font-medium tracking-wider text-[#94A3B8] uppercase">
             Quick actions
           </div>
@@ -190,8 +190,8 @@ export function Sidebar({
         </div>
       </div>
 
-      {/* Privacy Footer */}
-      <div className="hidden border-t border-[#263345] px-5 py-3.5 lg:block">
+      {/* Privacy Footer Aligned with the Analyze Keyword Gap Bar */}
+      <div className="hidden border-t border-[#263345] px-5 py-4 lg:mt-36 lg:block">
         <div className="flex items-center gap-2 text-xs text-[#94A3B8]">
           <ShieldCheck className="h-4 w-4 shrink-0 text-[#34D399]" />
           <span>Local-only NLP engine</span>

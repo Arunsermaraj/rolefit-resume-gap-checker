@@ -330,10 +330,10 @@ export default function HomePage() {
           </div>
         </header>
 
-        <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
+        <main className="w-full space-y-6 p-4 sm:p-6">
           <div
             id="workspace"
-            className="animate-atelier-in border border-[#263345] bg-[#131C26] p-1"
+            className="animate-atelier-in mx-auto w-full max-w-6xl border border-[#263345] bg-[#131C26] p-1"
           >
             <InputWorkspace
               resumeText={resumeText}
@@ -359,19 +359,19 @@ export default function HomePage() {
           </div>
 
           {analysis && (
-            <section className="space-y-6">
-              <div className="animate-stagger-1">
+            <section className="w-full space-y-6">
+              <div className="animate-stagger-1 w-full">
                 <AtsScoreBanner analysis={analysis} />
               </div>
 
-              <div id="matrix" className="animate-stagger-2 border border-[#263345] bg-[#131C26]">
+              <div id="matrix" className="animate-stagger-2 w-full border border-[#263345] bg-[#131C26]">
                 <KeywordMatrix
                   results={analysis.results}
                   onSelectMissingTerm={(item) => setSelectedGapItem(item)}
                 />
               </div>
 
-              <div className="animate-stagger-3 border border-[#263345] bg-[#131C26]">
+              <div className="animate-stagger-3 w-full border border-[#263345] bg-[#131C26]">
                 <AnnotatedPreview
                   resumeText={resumeText}
                   results={analysis.results}
@@ -379,7 +379,7 @@ export default function HomePage() {
                 />
               </div>
 
-              <div id="builder" className="animate-stagger-4">
+              <div id="builder" className="animate-stagger-4 w-full">
                 <TailoredResumeBuilder
                   resumeText={resumeText}
                   jdText={jdText}
@@ -392,7 +392,7 @@ export default function HomePage() {
           )}
 
           {statusMessage && (
-            <div className="border border-[#263345] bg-[#131C26] px-4 py-2.5 text-xs text-[#94A3B8]">
+            <div className="w-full border border-[#263345] bg-[#131C26] px-4 py-2.5 text-xs text-[#94A3B8]">
               {statusMessage}
             </div>
           )}
