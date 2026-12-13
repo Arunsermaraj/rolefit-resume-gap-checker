@@ -11,6 +11,7 @@ import {
   ShieldCheck,
   Download,
 } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 interface SidebarProps {
   activeSection: string;
@@ -65,31 +66,21 @@ export function Sidebar({
   return (
     <aside className="no-print flex w-full flex-col border-b border-[#263345] bg-[#0F1722] lg:sticky lg:top-0 lg:h-screen lg:w-64 lg:shrink-0 lg:overflow-y-auto lg:border-r lg:border-b-0">
       <div>
-        {/* Brand Header */}
-        <div className="flex items-center justify-between border-b border-[#263345] px-5 py-4">
+        {/* Brand Header with RoleFit Atelier Studio Logo */}
+        <div className="flex items-center justify-between gap-2 border-b border-[#263345] px-4 py-3.5">
           <button
             type="button"
             onClick={onBackHome}
-            className="group flex items-center gap-2.5 text-left"
+            className="min-w-0 text-left transition-opacity duration-[var(--duration-fast)] hover:opacity-90"
           >
-            <span className="inline-flex h-8 w-8 items-center justify-center border border-[#E2A84B]/50 bg-[#131C26] font-editorial text-sm font-semibold text-[#E2A84B] transition-colors duration-[var(--duration-fast)] group-hover:border-[#E2A84B]">
-              RF
-            </span>
-            <div>
-              <div className="text-sm font-semibold tracking-tight text-[#F3F4F6]">
-                RoleFit
-              </div>
-              <div className="text-[11px] text-[#94A3B8]">
-                Atelier Studio
-              </div>
-            </div>
+            <BrandLogo variant="sidebar" />
           </button>
 
           <button
             type="button"
             onClick={onBackHome}
             title="Return to overview"
-            className="inline-flex items-center gap-1 border border-[#263345] bg-[#131C26] px-2 py-1 text-[11px] font-medium text-[#94A3B8] transition-[transform,border-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B]/60 hover:text-[#F3F4F6] active:scale-[0.985]"
+            className="inline-flex shrink-0 items-center gap-1 border border-[#263345] bg-[#131C26] px-2 py-1 text-[11px] font-medium text-[#94A3B8] transition-[transform,border-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B]/60 hover:text-[#F3F4F6] active:scale-[0.985]"
           >
             <ArrowLeft className="h-3 w-3" />
             <span>Home</span>
