@@ -13,8 +13,8 @@ const jetbrainsMono = JetBrains_Mono({
 });
 
 export const metadata: Metadata = {
-  title: 'RoleFit — Resume & Job-Description Keyword Gap Checker',
-  description: 'Tailor your resume locally against any target job description.',
+  title: 'RoleFit AI — Dark ATS & Resume Alignment Dashboard',
+  description: 'Local-first resume gap analyzer, multi-ring breakdown, and tailored resume builder.',
 };
 
 export default function RootLayout({
@@ -23,8 +23,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable}`}>
-      <body className="min-h-screen bg-[#F8FAFC] font-sans text-[#0F172A] antialiased">
+    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} dark`}>
+      <body className="min-h-screen bg-[#0B101D] font-sans text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
         {children}
       </body>
     </html>

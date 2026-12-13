@@ -1,17 +1,17 @@
 {
   "default": [
-    "Architected and deployed {SKILL} solutions to streamline {PROCESS}, reducing latency/overhead by {X}%.",
-    "Integrated {SKILL} into existing production workflows across {N} services, improving reliability and maintainability.",
-    "Collaborated with cross-functional teams to implement {SKILL} best practices, accelerating delivery cycles by {X}%."
+    "Engineered {SKILL} workflows across {PROCESS}, cutting deployment/processing time by {X}% across {N} production services.",
+    "Implemented {SKILL} standards and automated checks in {PROCESS}, reducing recurring defects by {X}%.",
+    "Partnered with engineering teams to adopt {SKILL} for {PROCESS}, improving reliability and throughput across {N} modules."
   ],
   "cybersecurity": [
-    "Conducted {SKILL} assessments across {N} production assets, identifying and remediating {X} critical vulnerabilities.",
-    "Automated {SKILL} monitoring and alerting workflows, cutting mean-time-to-detect (MTTD) by {X}%.",
-    "Enforced {SKILL} controls across cloud and application workloads, improving audit readiness and reducing policy drift."
+    "Strengthened {SKILL} controls across {PROCESS}, reducing exposed attack surface and triaging alerts across {N} environments.",
+    "Automated {SKILL} checks and verification steps in {PROCESS}, cutting remediation turnaround time by {X}%.",
+    "Documented and validated {SKILL} playbooks for {PROCESS}, improving audit readiness and incident response speed by {X}%."
   ],
   "data": [
-    "Built scalable {SKILL} pipelines processing {X}M+ records daily with 99.9% data accuracy.",
-    "Leveraged {SKILL} to model key user behaviors, driving a {X}% improvement in conversion/retention.",
-    "Optimized {SKILL} queries and storage partitions, reducing pipeline runtime by {X}%."
+    "Built and optimized {SKILL} pipelines for {PROCESS}, cutting query/job latency by {X}% across {N} datasets.",
+    "Validated data quality and schema integrity using {SKILL} in {PROCESS}, eliminating {X}% of downstream reporting discrepancies.",
+    "Scaled {SKILL} storage and retrieval for {PROCESS}, supporting {N} daily workloads with predictable response times."
   ]
 }

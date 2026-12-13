@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { X, Copy, Check, Sparkles } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { X, Copy, Check, Sparkles, ArrowRight } from 'lucide-react';
 import bulletTemplates from '@/data/bulletTemplates.json';
 import type { KeywordResult } from '@/lib/nlpEngine';
 
@@ -12,20 +12,27 @@ interface BulletHelperModalProps {
 
 type TemplatePack = keyof typeof bulletTemplates;
 
-function inferTemplatePack(item: KeywordResult): TemplatePack {
-  const termLower = item.term.toLowerCase();
+function detectPack(term: KeywordResult): TemplatePack {
+  const lower = term.term.toLowerCase();
   if (
-    item.domain === 'cybersecurity' ||
-    ['incident response', 'threat modeling', 'vulnerability management', 'appsec', 'cloud security', 'iam', 'siem'].some(
-      (k) => termLower.includes(k)
-    )
+    term.domain === 'cybersecurity' ||
+    [
+      'incident response',
+      'threat modeling',
+      'vulnerability management',
+      'appsec',
+      'cloud security',
+      'iam',
+      'waf',
+      'ids/ips',
+    ].some((k) => lower.includes(k))
   ) {
     return 'cybersecurity';
   }
   if (
-    item.domain === 'data_and_ai' ||
-    ['etl', 'sql', 'postgresql', 'redis', 'data modeling', 'analytics', 'pipeline'].some((k) =>
-      termLower.includes(k)
+    term.domain === 'data_and_ai' ||
+    ['etl', 'sql', 'postgresql', 'redis', 'data modeling', 'pipeline'].some((k) =>
+      lower.includes(k)
     )
   ) {
     return 'data';
@@ -35,35 +42,47 @@ function inferTemplatePack(item: KeywordResult): TemplatePack {
 
 export function BulletHelperModal({ selectedTerm, onClose }: BulletHelperModalProps) {
   const [pack, setPack] = useState<TemplatePack>('default');
-  const [templateIdx, setTemplateIdx] = useState(0);
-  const [skillValue, setSkillValue] = useState('');
-  const [processValue, setProcessValue] = useState('deployment & observability workflows');
-  const [countValue, setCountValue] = useState('4');
-  const [metricValue, setMetricValue] = useState('30');
+  const [selectedIndex, setSelectedIndex] = useState(0);
+  const [metricValue, setMetricValue] = useState('25');
+  const [countValue, setCountValue] = useState('3');
+  const [processLabel, setProcessLabel] = useState('core production workflows');
+  const [customBullet, setCustomBullet] = useState('');
   const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     if (!selectedTerm) return;
-    setPack(inferTemplatePack(selectedTerm));
-    setTemplateIdx(0);
-    setSkillValue(selectedTerm.term);
+    const detected = detectPack(selectedTerm);
+    setPack(detected);
+    setSelectedIndex(0);
+    setMetricValue('25');
+    setCountValue('3');
+    setProcessLabel('core production workflows');
     setCopied(false);
   }, [selectedTerm]);
 
+  const templates = useMemo(() => {
+    return bulletTemplates[pack] || bulletTemplates.default;
+  }, [pack]);
+
+  const generatedBullet = useMemo(() => {
+    if (!selectedTerm) return '';
+    const rawTemplate = templates[selectedIndex] || templates[0] || '';
+    return rawTemplate
+      .replace(/\{SKILL\}/g, selectedTerm.term)
+      .replace(/\{PROCESS\}/g, processLabel.trim() || 'core production workflows')
+      .replace(/\{N\}/g, countValue.trim() || '3')
+      .replace(/\{X\}/g, metricValue.trim() || '25');
+  }, [selectedTerm, templates, selectedIndex, processLabel, countValue, metricValue]);
+
+  useEffect(() => {
+    setCustomBullet(generatedBullet);
+  }, [generatedBullet]);
+
   if (!selectedTerm) return null;
-
-  const templates = bulletTemplates[pack] || bulletTemplates.default;
-  const activeTemplate = templates[templateIdx % templates.length] || templates[0];
-
-  const generatedBullet = activeTemplate
-    .replace(/\{SKILL\}/g, skillValue.trim() || selectedTerm.term)
-    .replace(/\{PROCESS\}/g, processValue.trim() || 'core workflows')
-    .replace(/\{N\}/g, countValue.trim() || '3')
-    .replace(/\{X\}/g, metricValue.trim() || '25');
 
   const handleCopy = async () => {
     try {
-      await navigator.clipboard.writeText(generatedBullet);
+      await navigator.clipboard.writeText(customBullet);
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
@@ -73,24 +92,30 @@ export function BulletHelperModal({ selectedTerm, onClose }: BulletHelperModalPr
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center bg-slate-900/45 p-4 backdrop-blur-[1px]"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-xl rounded-2xl border border-[#E2E8F0] bg-white p-6 shadow-xl"
+        className="animate-fade-up w-full max-w-xl rounded-2xl border border-[#1E293B] bg-[#111827] p-6 text-slate-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-start justify-between gap-3">
+        {/* Header */}
+        <div className="mb-4 flex items-start justify-between gap-3 border-b border-[#1E293B] pb-4">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-[#EFF6FF] px-2.5 py-0.5 font-mono text-xs font-semibold text-[#2563EB]">
+            <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
               <Sparkles className="h-3.5 w-3.5" />
-              {selectedTerm.term}
-            </div>
-            <h3 className="mt-2 text-base font-semibold text-[#0F172A]">
               Resume Bullet Point Helper
+            </div>
+            <h3 className="mt-1.5 text-base font-semibold text-white">
+              Add Evidence for{' '}
+              <span className="rounded bg-rose-500/15 px-2 py-0.5 font-mono text-sm text-rose-300">
+                {selectedTerm.term}
+              </span>
             </h3>
-            <p className="text-xs text-[#475569]">
-              Customize placeholders with real impact from your projects or experience before adding to your resume.
+            <p className="mt-1 text-xs text-slate-400">
+              Mentioned <strong className="font-mono text-slate-200">{selectedTerm.jdCount}×</strong> in
+              the JD
+              {selectedTerm.priorityJdCount > 0 ? ' (inside Requirements/Qualifications)' : ''}.
             </p>
           </div>
 
@@ -98,36 +123,36 @@ export function BulletHelperModal({ selectedTerm, onClose }: BulletHelperModalPr
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-[#475569] transition hover:bg-[#F1F5F9] hover:text-[#0F172A]"
+            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#1E293B] hover:text-white"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Domain Pack Selector */}
+        {/* Role Domain Pack Selector */}
         <div className="mb-4">
-          <label className="mb-1.5 block text-xs font-medium text-[#475569]">
-            Template Category
+          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            Role Template Domain
           </label>
           <div className="flex flex-wrap gap-2">
             {(
               [
-                { id: 'default', label: 'Engineering & Platform' },
-                { id: 'cybersecurity', label: 'Cybersecurity & AppSec' },
+                { id: 'default', label: 'Software & Platform' },
+                { id: 'cybersecurity', label: 'Cyber Security' },
                 { id: 'data', label: 'Data & Pipelines' },
-              ] as { id: TemplatePack; label: string }[]
+              ] as const
             ).map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => {
                   setPack(item.id);
-                  setTemplateIdx(0);
+                  setSelectedIndex(0);
                 }}
-                className={`rounded-lg border px-3 py-1.5 text-xs font-medium transition ${
+                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
                   pack === item.id
-                    ? 'border-[#2563EB] bg-[#2563EB] text-white'
-                    : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:text-[#0F172A]'
+                    ? 'bg-cyan-400 font-semibold text-slate-950'
+                    : 'bg-[#0E1424] text-slate-400 hover:bg-[#1E293B] hover:text-slate-200'
                 }`}
               >
                 {item.label}
@@ -136,107 +161,106 @@ export function BulletHelperModal({ selectedTerm, onClose }: BulletHelperModalPr
           </div>
         </div>
 
-        {/* Template Variant Picker */}
+        {/* Template Variant Pills */}
         <div className="mb-4">
-          <label className="mb-1.5 block text-xs font-medium text-[#475569]">
-            Bullet Pattern ({templateIdx + 1} of {templates.length})
+          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            Bullet Structure
           </label>
-          <div className="space-y-1.5">
-            {templates.map((tpl, idx) => (
+          <div className="flex flex-wrap gap-2">
+            {templates.map((_, idx) => (
               <button
-                key={tpl}
+                key={idx}
                 type="button"
-                onClick={() => setTemplateIdx(idx)}
-                className={`w-full rounded-lg border p-2.5 text-left font-mono text-[11px] leading-relaxed transition ${
-                  templateIdx === idx
-                    ? 'border-[#2563EB] bg-[#EFF6FF]/60 text-[#0F172A]'
-                    : 'border-[#E2E8F0] bg-[#F8FAFC] text-[#475569] hover:bg-white'
+                onClick={() => setSelectedIndex(idx)}
+                className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
+                  selectedIndex === idx
+                    ? 'border border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
+                    : 'border border-[#1E293B] bg-[#0E1424] text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {tpl}
+                Option {idx + 1}
               </button>
             ))}
           </div>
         </div>
 
-        {/* Placeholder Inputs */}
-        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-2">
+        {/* Editable Inputs */}
+        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
           <div>
-            <label className="mb-1 block text-[11px] font-medium text-[#475569]">
-              {'{SKILL}'}
-            </label>
-            <input
-              type="text"
-              value={skillValue}
-              onChange={(e) => setSkillValue(e.target.value)}
-              className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-[#475569]">
-              {'{PROCESS}'}
-            </label>
-            <input
-              type="text"
-              value={processValue}
-              onChange={(e) => setProcessValue(e.target.value)}
-              className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-[#475569]">
-              {'{N}'} (Services / Assets)
-            </label>
-            <input
-              type="text"
-              value={countValue}
-              onChange={(e) => setCountValue(e.target.value)}
-              className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
-            />
-          </div>
-
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-[#475569]">
-              {'{X}'} (Impact % or Metric)
+            <label className="mb-1 block text-[11px] font-medium text-slate-400">
+              Impact Metric (%)
             </label>
             <input
               type="text"
               value={metricValue}
               onChange={(e) => setMetricValue(e.target.value)}
-              className="w-full rounded-lg border border-[#E2E8F0] bg-[#F8FAFC] px-3 py-1.5 font-mono text-xs text-[#0F172A] focus:border-[#2563EB] focus:bg-white focus:outline-none"
+              className="w-full rounded-lg border border-[#1E293B] bg-[#0B101D] px-2.5 py-1.5 font-mono text-xs text-white focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-400">
+              Scope Count (N)
+            </label>
+            <input
+              type="text"
+              value={countValue}
+              onChange={(e) => setCountValue(e.target.value)}
+              className="w-full rounded-lg border border-[#1E293B] bg-[#0B101D] px-2.5 py-1.5 font-mono text-xs text-white focus:border-cyan-400 focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] font-medium text-slate-400">
+              System / Process
+            </label>
+            <input
+              type="text"
+              value={processLabel}
+              onChange={(e) => setProcessLabel(e.target.value)}
+              className="w-full rounded-lg border border-[#1E293B] bg-[#0B101D] px-2.5 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
             />
           </div>
         </div>
 
-        {/* Live Preview + Copy */}
-        <div className="rounded-xl border border-[#E2E8F0] bg-[#F8FAFC] p-3.5">
-          <div className="mb-1.5 flex items-center justify-between">
-            <span className="text-[11px] font-semibold tracking-wider text-[#475569] uppercase">
-              Ready-to-Use Bullet Preview
-            </span>
-            <button
-              type="button"
-              onClick={() => void handleCopy()}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-[#2563EB] px-3 py-1 text-xs font-semibold text-white transition hover:bg-[#1D4ED8]"
-            >
-              {copied ? (
-                <>
-                  <Check className="h-3.5 w-3.5" />
-                  Copied
-                </>
-              ) : (
-                <>
-                  <Copy className="h-3.5 w-3.5" />
-                  Copy Bullet
-                </>
-              )}
-            </button>
-          </div>
-          <p className="text-xs leading-relaxed font-medium text-[#0F172A]">
-            • {generatedBullet}
-          </p>
+        {/* Editable Bullet Output */}
+        <div className="mb-5">
+          <label className="mb-1.5 block text-xs font-medium text-slate-300">
+            Tailored Bullet Preview (Edit freely before copying)
+          </label>
+          <textarea
+            value={customBullet}
+            onChange={(e) => setCustomBullet(e.target.value)}
+            rows={3}
+            className="w-full rounded-xl border border-[#1E293B] bg-[#0B101D] p-3 text-xs leading-relaxed text-slate-100 focus:border-cyan-400 focus:outline-none"
+          />
+        </div>
+
+        {/* Actions */}
+        <div className="flex items-center justify-end gap-2.5 border-t border-[#1E293B] pt-4">
+          <button
+            type="button"
+            onClick={onClose}
+            className="rounded-xl border border-[#1E293B] bg-[#0E1424] px-4 py-2 text-xs font-medium text-slate-300 transition hover:bg-[#1E293B]"
+          >
+            Close
+          </button>
+          <button
+            type="button"
+            onClick={() => void handleCopy()}
+            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110"
+          >
+            {copied ? (
+              <>
+                <Check className="h-4 w-4" />
+                Copied Bullet
+              </>
+            ) : (
+              <>
+                <Copy className="h-4 w-4" />
+                Copy Bullet
+                <ArrowRight className="h-3.5 w-3.5" />
+              </>
+            )}
+          </button>
         </div>
       </div>
     </div>
