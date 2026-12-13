@@ -1,12 +1,11 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Download,
   Copy,
   Check,
-  Wand2,
-  PlusCircle,
+  Plus,
   RotateCcw,
   RefreshCw,
   LayoutTemplate,
@@ -25,10 +24,10 @@ interface TailoredResumeBuilderProps {
 
 type TemplatePack = keyof typeof bulletTemplates;
 export type ResumeTemplateId =
-  | 'clean_professional'
-  | 'white_minimalist'
-  | 'modern_minimalist'
-  | 'sidebar_accent';
+  | 'executive_classic'
+  | 'atelier_gold'
+  | 'editorial_split'
+  | 'swiss_grid';
 
 interface StructuredSection {
   title: string;
@@ -46,47 +45,29 @@ export const RESUME_TEMPLATES: {
   id: ResumeTemplateId;
   name: string;
   badge: string;
-  accentHex: string;
-  headerBg: string;
-  accentBorder: string;
-  sidebarBg?: string;
 }[] = [
   {
-    id: 'clean_professional',
-    name: 'Centered Classic CV',
-    badge: 'Clean 1-Page',
-    accentHex: '#0F172A',
-    headerBg: 'bg-white text-slate-900 border-b border-slate-400',
-    accentBorder: 'border-slate-400',
+    id: 'executive_classic',
+    name: 'Executive Classic',
+    badge: 'Centered serif',
   },
   {
-    id: 'white_minimalist',
-    name: 'White Minimalist',
-    badge: 'Clean Grid',
-    accentHex: '#1E293B',
-    headerBg: 'bg-stone-100 text-stone-900 border-b border-stone-300',
-    accentBorder: 'border-stone-300',
+    id: 'atelier_gold',
+    name: 'Atelier Gold Header',
+    badge: 'Obsidian & gold',
   },
   {
-    id: 'modern_minimalist',
-    name: 'Modern Navy Header',
-    badge: 'Bold Top',
-    accentHex: '#0F172A',
-    headerBg: 'bg-slate-900 text-white border-b-4 border-sky-500',
-    accentBorder: 'border-sky-500',
+    id: 'editorial_split',
+    name: 'Editorial Split Column',
+    badge: '32/68 rail',
   },
   {
-    id: 'sidebar_accent',
-    name: 'Two-Tone Profile CV',
-    badge: 'Split Layout',
-    accentHex: '#0F766E',
-    headerBg: 'bg-teal-900 text-white',
-    accentBorder: 'border-teal-600',
-    sidebarBg: 'bg-teal-50 text-slate-900 border-r border-teal-200',
+    id: 'swiss_grid',
+    name: 'Modern Swiss Grid',
+    badge: 'Section bands',
   },
 ];
 
-// Sorted longest-first so "TECHNICAL SKILLS" is never split into "TECHNICAL" + "SKILLS"
 const KNOWN_SECTION_HEADINGS = [
   'LABORATORY & PRACTICAL WORK',
   'PROFESSIONAL EXPERIENCE',
@@ -141,10 +122,10 @@ function inferRoleTitleFromJd(jdText: string): string {
     .split(/\r?\n/)
     .map((l) => l.trim())
     .find(Boolean);
-  if (!firstLine) return 'TARGET ROLE CANDIDATE';
+  if (!firstLine) return 'Target Role Candidate';
   return (
     firstLine.split('—')[0].split('-')[0].trim().slice(0, 60) ||
-    'TARGET ROLE CANDIDATE'
+    'Target Role Candidate'
   );
 }
 
@@ -164,7 +145,6 @@ function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): s
 
   if (!text) return [];
 
-  // If the text already has multiple clean lines, keep and refine them
   const existingLines = text
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -203,7 +183,6 @@ function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): s
     sectionTitle.includes('LABORATORY')
   ) {
     let proj = existingLines.join('\n');
-    // Split known project headers and action verbs onto clean lines if flattened
     proj = proj
       .replace(
         /\s+(ReaperSeal FraudNet|RoleFit\s*[—-]|EPICS Project\s*[—-])/g,
@@ -232,7 +211,6 @@ function parseResumeIntoSections(
     .replace(/Page \d+ of \d+/gi, '')
     .trim();
 
-  // Single-pass regex using longest headings first so headings are never split in half
   const headingPattern = new RegExp(
     `(?:^|\\n|\\s+)(${KNOWN_SECTION_HEADINGS.map((h) =>
       h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
@@ -244,7 +222,6 @@ function parseResumeIntoSections(
   const parts = prepared.split('###SEC###');
   const headerRaw = (parts[0] || '').trim();
 
-  // Extract clean name, headline, and contact items from the top block
   const headerLines = headerRaw
     .split(/\r?\n/)
     .map((l) => l.trim())
@@ -253,7 +230,6 @@ function parseResumeIntoSections(
   let name = 'CANDIDATE NAME';
   let remainingHeader = headerLines.join(' ');
 
-  // Match uppercase name at the start (e.g., "ARUN SERMARAJ B" or "DANIEL GALLEGO")
   const upperNameMatch = remainingHeader.match(/^([A-Z]{2,}(?:\s+[A-Z]{1,}){1,3})\b/);
   if (upperNameMatch) {
     name = upperNameMatch[1].trim();
@@ -263,7 +239,6 @@ function parseResumeIntoSections(
     remainingHeader = headerLines.slice(1).join(' ');
   }
 
-  // Extract contact pieces (location, phone, email, github, linkedin, reg no)
   const contactItems: string[] = [];
   const githubMatch = remainingHeader.match(/github\.com\/[A-Za-z0-9_-]+/i);
   if (githubMatch) contactItems.push(githubMatch[0]);
@@ -307,7 +282,7 @@ function parseResumeIntoSections(
 
   return {
     name,
-    headline: targetRoleHeadline || 'PROFESSIONAL RESUME',
+    headline: targetRoleHeadline || 'Professional Resume',
     contactItems: contactItems.slice(0, 4),
     sections,
   };
@@ -331,9 +306,9 @@ function isProjectOrRoleHeader(line: string): boolean {
 function renderSectionBodyHtml(sec: StructuredSection): string {
   if (sec.title.includes('SKILL')) {
     return `
-      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 18px;font-size:9.8px;color:#1e293b;margin-top:3px;">
+      <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 18px;font-size:9.8px;color:#1e293b;margin-top:4px;">
         ${sec.items
-          .map((skill) => `<div style="line-height:1.4;">${escapeHtml(skill)}</div>`)
+          .map((skill) => `<div style="line-height:1.4;">• ${escapeHtml(skill)}</div>`)
           .join('')}
       </div>
     `;
@@ -346,20 +321,20 @@ function renderSectionBodyHtml(sec: StructuredSection): string {
         const content = trimmed.replace(/^[•\-*]\s+/, '');
         return `
           <div style="display:flex;gap:7px;font-size:9.8px;line-height:1.42;color:#1e293b;margin:2px 0;">
-            <span style="color:#0f172a;font-weight:700;">•</span>
+            <span style="color:#b45309;font-weight:700;">•</span>
             <span>${escapeHtml(content)}</span>
           </div>
         `;
       }
 
       if (isProjectOrRoleHeader(trimmed)) {
-        return `<div style="font-weight:700;font-size:10.3px;color:#0f172a;margin-top:5px;margin-bottom:1px;">${escapeHtml(
+        return `<div style="font-weight:700;font-size:10.4px;color:#0f172a;margin-top:5px;margin-bottom:1px;">${escapeHtml(
           trimmed
         )}</div>`;
       }
 
       if (/^Integrated M\.?\s*Tech/i.test(trimmed)) {
-        return `<div style="font-size:9.8px;color:#334155;margin-bottom:2px;">${escapeHtml(
+        return `<div style="font-size:9.8px;color:#475569;margin-bottom:2px;">${escapeHtml(
           trimmed
         )}</div>`;
       }
@@ -378,11 +353,13 @@ export function TailoredResumeBuilder({
   results,
   onRegisterPdfExporter,
 }: TailoredResumeBuilderProps) {
+  const previewScrollRef = useRef<HTMLDivElement | null>(null);
   const [targetRole, setTargetRole] = useState('Target Role');
   const [selectedTemplate, setSelectedTemplate] =
-    useState<ResumeTemplateId>('clean_professional');
+    useState<ResumeTemplateId>('executive_classic');
   const [draftText, setDraftText] = useState('');
   const [copiedDraft, setCopiedDraft] = useState(false);
+  const [recentlyAddedTerm, setRecentlyAddedTerm] = useState<string | null>(null);
   const [updatedScore, setUpdatedScore] = useState<number>(initialScore);
   const [remainingMissing, setRemainingMissing] = useState<number>(
     results.filter((r) => r.status === 'missing').length
@@ -422,6 +399,7 @@ export function TailoredResumeBuilder({
     setUpdatedScore(initialScore);
     setRemainingMissing(results.filter((r) => r.status === 'missing').length);
     setCopiedDraft(false);
+    setRecentlyAddedTerm(null);
   }, [resumeText, jdText, initialScore, results]);
 
   const activeTemplate =
@@ -440,15 +418,20 @@ export function TailoredResumeBuilder({
       return;
     }
 
-    const isCenteredClassic = selectedTemplate === 'clean_professional';
-    const isDarkHeader = selectedTemplate === 'modern_minimalist';
-    const isSidebar = selectedTemplate === 'sidebar_accent';
+    const isExecClassic = selectedTemplate === 'executive_classic';
+    const isAtelierGold = selectedTemplate === 'atelier_gold';
+    const isSplit = selectedTemplate === 'editorial_split';
+    const isSwiss = selectedTemplate === 'swiss_grid';
 
     const sectionsHtml = structured.sections
       .map(
         (sec) => `
         <section style="margin-top:9px;">
-          <div style="font-size:10.5px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#0f172a;margin-bottom:3px;">
+          <div style="${
+            isSwiss
+              ? 'background:#F4F1EA;border-left:3px solid #B45309;padding:3px 8px;font-size:10px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#0f172a;margin-bottom:4px;'
+              : 'border-bottom:1px solid #E2DDD2;padding-bottom:2px;font-size:10.5px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#0f172a;margin-bottom:3px;'
+          }">
             ${escapeHtml(sec.title)}
           </div>
           ${renderSectionBodyHtml(sec)}
@@ -460,56 +443,76 @@ export function TailoredResumeBuilder({
     const contactRowHtml =
       structured.contactItems.length > 0
         ? `<div style="display:flex;flex-wrap:wrap;justify-content:${
-            isCenteredClassic ? 'center' : 'flex-start'
-          };gap:18px;font-size:9.5px;color:${
-            isDarkHeader ? '#cbd5e1' : '#1e293b'
+            isExecClassic ? 'center' : 'flex-start'
+          };gap:16px;font-size:9.5px;color:${
+            isAtelierGold ? '#E2E8F0' : '#334155'
           };margin-top:6px;">${structured.contactItems
             .map((item) => `<span>${escapeHtml(item)}</span>`)
             .join('')}</div>`
         : '';
 
-    const pageHtml = isSidebar
+    const skillItems =
+      structured.sections.find((s) => s.title.includes('SKILL'))?.items.slice(0, 14) || [];
+
+    const pageHtml = isSplit
       ? `
-        <div style="display:grid;grid-template-columns:30% 70%;min-height:100vh;">
-          <div style="background:#134e4a;color:#ffffff;padding:22px 16px;">
-            <div style="font-size:18px;font-weight:800;letter-spacing:0.03em;text-transform:uppercase;line-height:1.15;">${escapeHtml(
+        <div style="display:grid;grid-template-columns:32% 68%;min-height:100vh;">
+          <div style="background:#0F1722;color:#F8FAFC;padding:22px 16px;border-right:3px solid #E2A84B;">
+            <div style="font-family:Georgia,serif;font-size:19px;font-weight:700;letter-spacing:0.02em;line-height:1.15;color:#FFFFFF;">${escapeHtml(
               structured.name
             )}</div>
-            <div style="font-size:10px;font-weight:700;color:#5eead4;margin-top:5px;text-transform:uppercase;letter-spacing:0.06em;">${escapeHtml(
+            <div style="font-size:10px;font-weight:700;color:#E2A84B;margin-top:5px;text-transform:uppercase;letter-spacing:0.06em;">${escapeHtml(
               structured.headline
             )}</div>
-            <div style="margin-top:12px;padding-top:10px;border-top:1px solid #115e59;">
+            <div style="margin-top:12px;padding-top:10px;border-top:1px solid #263345;">
               ${structured.contactItems
                 .map(
                   (m) =>
-                    `<div style="font-size:9.5px;color:#ccfbf1;margin-bottom:4px;line-height:1.35;">${escapeHtml(
+                    `<div style="font-size:9.2px;color:#CBD5E1;margin-bottom:4px;line-height:1.35;">${escapeHtml(
                       m
                     )}</div>`
                 )
                 .join('')}
             </div>
+            ${
+              skillItems.length > 0
+                ? `<div style="margin-top:14px;padding-top:10px;border-top:1px solid #263345;">
+                    <div style="font-size:9.5px;font-weight:800;letter-spacing:0.1em;color:#E2A84B;text-transform:uppercase;margin-bottom:5px;">Core Stack</div>
+                    ${skillItems
+                      .map(
+                        (s) =>
+                          `<div style="font-size:9px;color:#E2E8F0;margin-bottom:3px;">• ${escapeHtml(
+                            s
+                          )}</div>`
+                      )
+                      .join('')}
+                  </div>`
+                : ''
+            }
           </div>
-          <div style="padding:18px 24px;background:#ffffff;">
+          <div style="padding:18px 24px;background:#FDFCF9;">
             ${sectionsHtml}
           </div>
         </div>
       `
       : `
-        <div style="padding:22px 30px;background:#ffffff;">
+        <div style="padding:22px 30px;background:#FDFCF9;min-height:100vh;">
           <header style="${
-            isDarkHeader
-              ? 'background:#0f172a;color:#ffffff;padding:14px 18px;border-radius:6px;margin-bottom:8px;border-bottom:3px solid #0284c7;'
-              : isCenteredClassic
-                ? 'text-align:center;padding-bottom:10px;margin-bottom:6px;border-bottom:1px solid #94a3b8;'
-                : 'padding-bottom:8px;margin-bottom:6px;border-bottom:1px solid #cbd5e1;'
+            isAtelierGold
+              ? 'background:#0F1722;color:#FFFFFF;padding:16px 20px;margin-bottom:10px;border-bottom:3px solid #E2A84B;'
+              : isExecClassic
+                ? 'text-align:center;padding-bottom:10px;margin-bottom:8px;border-bottom:2px solid #0F172A;'
+                : 'padding-bottom:8px;margin-bottom:8px;border-left:4px solid #B45309;padding-left:12px;'
           }">
-            <div style="font-size:21px;font-weight:800;letter-spacing:0.03em;text-transform:uppercase;color:${
-              isDarkHeader ? '#ffffff' : '#0f172a'
+            <div style="font-family:${
+              isExecClassic ? 'Georgia, serif' : "'Segoe UI', Inter, Arial, sans-serif"
+            };font-size:22px;font-weight:800;letter-spacing:0.03em;text-transform:uppercase;color:${
+              isAtelierGold ? '#FFFFFF' : '#0F172A'
             };line-height:1.15;">
               ${escapeHtml(structured.name)}
             </div>
-            <div style="font-size:11.5px;font-weight:700;letter-spacing:0.05em;text-transform:uppercase;color:${
-              isDarkHeader ? '#38bdf8' : '#0f172a'
+            <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${
+              isAtelierGold ? '#E2A84B' : '#B45309'
             };margin-top:3px;">
               ${escapeHtml(structured.headline)}
             </div>
@@ -537,9 +540,9 @@ export function TailoredResumeBuilder({
             html, body {
               margin: 0;
               padding: 0;
-              background: #ffffff;
+              background: #FDFCF9;
               font-family: 'Segoe UI', Inter, Arial, sans-serif;
-              color: #0f172a;
+              color: #0F172A;
             }
           </style>
         </head>
@@ -575,12 +578,25 @@ export function TailoredResumeBuilder({
       recalculateDraftFit(next);
       return next;
     });
+    setRecentlyAddedTerm(term);
+
+    window.requestAnimationFrame(() => {
+      const sheet = previewScrollRef.current;
+      if (sheet) {
+        sheet.scrollTo({ top: sheet.scrollHeight, behavior: 'smooth' });
+      }
+    });
+
+    window.setTimeout(() => {
+      setRecentlyAddedTerm((curr) => (curr === term ? null : curr));
+    }, 1250);
   };
 
   const handleResetDraft = () => {
     const reset = resumeText.trim();
     setDraftText(reset);
     setCopiedDraft(false);
+    setRecentlyAddedTerm(null);
     recalculateDraftFit(reset);
   };
 
@@ -617,103 +633,107 @@ export function TailoredResumeBuilder({
   const scoreDelta = updatedScore - initialScore;
 
   return (
-    <div className="animate-fade-up space-y-5 rounded-2xl border border-[#1E293B] bg-[#111827] p-5 shadow-lg">
-      {/* Top Bar */}
-      <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#1E293B] pb-4">
+    <section
+      aria-labelledby="builder-heading"
+      className="space-y-6 border border-[#263345] bg-[#131C26] p-6"
+    >
+      {/* Header & Live Score Controls */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#263345] pb-5">
         <div>
-          <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-[11px] font-semibold text-cyan-300">
-            <Wand2 className="h-3.5 w-3.5" />
-            Tailored Resume Draft &amp; Template Customizer
-          </div>
-          <h3 className="mt-1.5 text-base font-semibold text-white">
-            Customize Resume, Pick Template &amp; Download 1-Page PDF
-          </h3>
+          <h2
+            id="builder-heading"
+            className="font-editorial text-2xl font-normal text-[#F3F4F6]"
+          >
+            Typeset and export one-page resume
+          </h2>
+          <p className="mt-1 max-w-[56ch] text-xs leading-relaxed text-[#94A3B8]">
+            Insert missing requirement bullets, switch between four executive templates, and export an A4 PDF.
+          </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
-          <div className="rounded-xl border border-[#1E293B] bg-[#0B101D] px-3.5 py-2 text-right">
-            <div className="text-[10px] tracking-wider text-slate-400 uppercase">
-              Role Fit Score
-            </div>
+          <div className="border border-[#263345] bg-[#0F1722] px-3.5 py-2 text-right">
+            <div className="text-[11px] text-[#94A3B8]">Updated role fit</div>
             <div className="flex items-center justify-end gap-2">
-              <span className="font-mono text-lg font-bold text-emerald-400">
+              <span className="tabular-metrics text-lg font-bold text-[#E2A84B]">
                 {updatedScore}%
               </span>
               <span
-                className={`rounded px-1.5 py-0.5 font-mono text-[10px] font-semibold ${
+                className={`tabular-metrics px-1.5 py-0.5 text-[11px] font-semibold ${
                   scoreDelta >= 0
-                    ? 'bg-emerald-500/15 text-emerald-300'
-                    : 'bg-rose-500/15 text-rose-300'
+                    ? 'bg-[#34D399]/15 text-[#34D399]'
+                    : 'bg-[#FB7185]/15 text-[#FB7185]'
                 }`}
               >
                 {scoreDelta >= 0 ? `+${scoreDelta}%` : `${scoreDelta}%`}
               </span>
             </div>
-            <div className="font-mono text-[10px] text-slate-400">
-              {remainingMissing} missing left
+            <div className="tabular-metrics text-[11px] text-[#94A3B8]">
+              {remainingMissing} missing remaining
             </div>
           </div>
 
           <button
             type="button"
             onClick={() => recalculateDraftFit(draftText)}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-emerald-500/40 bg-emerald-500/15 px-3 py-2 text-xs font-semibold text-emerald-300 transition hover:bg-emerald-500/25"
+            className="inline-flex items-center gap-1.5 border border-[#263345] bg-[#0F1722] px-3 py-2 text-xs font-medium text-[#F3F4F6] transition-[transform,border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:bg-[#1A2533] active:scale-[0.985]"
           >
-            <RefreshCw className="h-3.5 w-3.5" />
-            Recalculate %
+            <RefreshCw className="h-3.5 w-3.5 text-[#E2A84B]" />
+            Recalculate score
           </button>
 
           <button
             type="button"
             onClick={handleDownloadResumePdf}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 px-3.5 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110"
+            className="inline-flex items-center gap-1.5 bg-[#E2A84B] px-4 py-2 text-xs font-semibold text-[#0B1117] transition-[transform,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:bg-[#F0B95E] active:scale-[0.985]"
           >
             <FileDown className="h-3.5 w-3.5" />
-            Download as PDF
+            Download one-page PDF
           </button>
 
           <button
             type="button"
             onClick={() => handleDownloadFile('txt')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#0E1424] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-cyan-500/40"
+            className="inline-flex items-center gap-1.5 border border-[#263345] bg-[#0F1722] px-2.5 py-2 text-xs font-medium text-[#94A3B8] transition-[transform,border-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:text-[#F3F4F6] active:scale-[0.985]"
           >
-            <Download className="h-3.5 w-3.5 text-cyan-400" />
-            .TXT
+            <Download className="h-3.5 w-3.5" />
+            .txt
           </button>
 
           <button
             type="button"
             onClick={() => handleDownloadFile('md')}
-            className="inline-flex items-center gap-1.5 rounded-xl border border-[#1E293B] bg-[#0E1424] px-3 py-2 text-xs font-medium text-slate-200 transition hover:border-cyan-500/40"
+            className="inline-flex items-center gap-1.5 border border-[#263345] bg-[#0F1722] px-2.5 py-2 text-xs font-medium text-[#94A3B8] transition-[transform,border-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:text-[#F3F4F6] active:scale-[0.985]"
           >
-            <Download className="h-3.5 w-3.5 text-cyan-400" />
-            .MD
+            <Download className="h-3.5 w-3.5" />
+            .md
           </button>
         </div>
       </div>
 
-      {/* Resume Template Selector */}
+      {/* 4 Redesigned Template Selector Cards */}
       <div>
-        <div className="mb-2.5 flex items-center justify-between">
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-slate-200">
-            <LayoutTemplate className="h-4 w-4 text-cyan-400" />
-            Select Resume Template
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+          <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F3F4F6]">
+            <LayoutTemplate className="h-4 w-4 text-[#E2A84B]" />
+            Select resume template
           </span>
-          <div className="flex items-center gap-3">
+
+          <div className="flex items-center gap-4">
             <button
               type="button"
               onClick={() => void handleCopyDraft()}
-              className="inline-flex items-center gap-1 text-xs text-slate-300 hover:text-cyan-300"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#94A3B8] transition-colors duration-[var(--duration-fast)] hover:text-[#F3F4F6]"
             >
               {copiedDraft ? (
                 <>
-                  <Check className="h-3.5 w-3.5 text-emerald-400" />
-                  Copied
+                  <Check className="h-3.5 w-3.5 text-[#34D399]" />
+                  <span className="text-[#34D399]">Copied draft</span>
                 </>
               ) : (
                 <>
-                  <Copy className="h-3.5 w-3.5 text-slate-400" />
-                  Copy Draft
+                  <Copy className="h-3.5 w-3.5" />
+                  <span>Copy plain text</span>
                 </>
               )}
             </button>
@@ -721,10 +741,10 @@ export function TailoredResumeBuilder({
             <button
               type="button"
               onClick={handleResetDraft}
-              className="inline-flex items-center gap-1 text-xs text-slate-400 hover:text-white"
+              className="inline-flex items-center gap-1 text-xs font-medium text-[#94A3B8] transition-colors duration-[var(--duration-fast)] hover:text-[#F3F4F6]"
             >
               <RotateCcw className="h-3.5 w-3.5" />
-              Reset Draft
+              <span>Reset draft</span>
             </button>
           </div>
         </div>
@@ -737,37 +757,81 @@ export function TailoredResumeBuilder({
                 key={tpl.id}
                 type="button"
                 onClick={() => setSelectedTemplate(tpl.id)}
-                className={`rounded-xl border p-3 text-left transition-all ${
+                className={`border p-3 text-left transition-[transform,border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] active:scale-[0.985] ${
                   active
-                    ? 'border-cyan-400 bg-[#162138] ring-1 ring-cyan-400/50'
-                    : 'border-[#1E293B] bg-[#0E1424] hover:border-slate-600'
+                    ? 'border-[#E2A84B] bg-[#1A2533] ring-1 ring-[#E2A84B]'
+                    : 'border-[#263345] bg-[#0F1722] hover:border-[#E2A84B]/60'
                 }`}
               >
-                <div className="mb-2.5 overflow-hidden rounded-lg border border-slate-700/70 bg-white text-slate-900">
-                  <div className={`px-2.5 py-1.5 text-[10px] font-bold ${tpl.headerBg}`}>
-                    {tpl.name}
-                  </div>
-                  <div className="grid grid-cols-3 gap-1.5 p-2">
-                    <div
-                      className={`col-span-1 space-y-1 rounded p-1 ${
-                        tpl.sidebarBg || 'bg-slate-100'
-                      }`}
-                    >
-                      <div className="h-1.5 w-8 rounded bg-slate-400/70" />
-                      <div className="h-1.5 w-6 rounded bg-slate-300" />
-                      <div className="h-1.5 w-7 rounded bg-slate-300" />
+                {/* Visual Miniature Wireframe of Each Template */}
+                <div className="mb-2.5 overflow-hidden border border-[#263345] bg-[#FDFCF9] text-slate-900">
+                  {tpl.id === 'editorial_split' ? (
+                    <div className="grid grid-cols-3">
+                      <div className="col-span-1 space-y-1.5 border-r-2 border-[#E2A84B] bg-[#0F1722] p-2">
+                        <div className="h-2 w-10 bg-white" />
+                        <div className="h-1.5 w-8 bg-[#E2A84B]" />
+                        <div className="mt-2 h-1 w-7 bg-slate-500" />
+                        <div className="h-1 w-9 bg-slate-500" />
+                      </div>
+                      <div className="col-span-2 space-y-1.5 p-2">
+                        <div className="h-1.5 w-14 bg-slate-900" />
+                        <div className="h-1.5 w-full bg-slate-300" />
+                        <div className="h-1.5 w-5/6 bg-slate-300" />
+                        <div className="pt-1">
+                          <div className="h-1.5 w-12 bg-slate-900" />
+                        </div>
+                        <div className="h-1.5 w-full bg-slate-300" />
+                      </div>
                     </div>
-                    <div className="col-span-2 space-y-1 p-1">
-                      <div className="h-1.5 w-14 rounded bg-slate-800" />
-                      <div className="h-1.5 w-full rounded bg-slate-200" />
-                      <div className="h-1.5 w-5/6 rounded bg-slate-200" />
+                  ) : tpl.id === 'atelier_gold' ? (
+                    <>
+                      <div className="border-b-2 border-[#E2A84B] bg-[#0F1722] px-2.5 py-1.5 text-left">
+                        <div className="text-[10px] font-bold text-white">{tpl.name}</div>
+                        <div className="mt-0.5 h-1 w-12 bg-[#E2A84B]" />
+                      </div>
+                      <div className="space-y-1.5 p-2">
+                        <div className="h-1.5 w-16 bg-slate-800" />
+                        <div className="h-1.5 w-full bg-slate-300" />
+                        <div className="h-1.5 w-5/6 bg-slate-300" />
+                      </div>
+                    </>
+                  ) : tpl.id === 'swiss_grid' ? (
+                    <div className="space-y-1.5 p-2">
+                      <div className="border-l-2 border-amber-700 pl-1.5">
+                        <div className="text-[10px] font-bold text-slate-900">{tpl.name}</div>
+                      </div>
+                      <div className="bg-[#F4F1EA] px-1.5 py-0.5">
+                        <div className="h-1 w-12 bg-slate-800" />
+                      </div>
+                      <div className="h-1.5 w-full bg-slate-300" />
+                      <div className="h-1.5 w-4/5 bg-slate-300" />
                     </div>
-                  </div>
+                  ) : (
+                    <>
+                      <div className="border-b border-slate-900 px-2.5 py-1.5 text-center">
+                        <div className="font-editorial text-[10px] font-bold text-slate-900">
+                          {tpl.name}
+                        </div>
+                      </div>
+                      <div className="space-y-1.5 p-2">
+                        <div className="h-1.5 w-16 bg-slate-800" />
+                        <div className="h-1.5 w-full bg-slate-300" />
+                        <div className="h-1.5 w-5/6 bg-slate-300" />
+                        <div className="grid grid-cols-3 gap-1 pt-0.5">
+                          <div className="h-1.5 bg-slate-300" />
+                          <div className="h-1.5 bg-slate-300" />
+                          <div className="h-1.5 bg-slate-300" />
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
 
-                <div className="flex items-center justify-between">
-                  <span className="text-xs font-semibold text-white">{tpl.name}</span>
-                  <span className="rounded bg-[#1E293B] px-1.5 py-0.5 font-mono text-[10px] text-cyan-300">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="truncate text-xs font-semibold text-[#F3F4F6]">
+                    {tpl.name}
+                  </span>
+                  <span className="shrink-0 border border-[#263345] bg-[#131C26] px-1.5 py-0.5 text-[11px] text-[#E2A84B]">
                     {tpl.badge}
                   </span>
                 </div>
@@ -777,90 +841,124 @@ export function TailoredResumeBuilder({
         </div>
       </div>
 
-      {/* Missing Items to Add */}
+      {/* Suggested Evidence Bullets for Missing Keywords */}
       {suggestedBullets.length > 0 && (
-        <div className="rounded-xl border border-[#1E293B] bg-[#0E1424] p-4">
-          <div className="mb-2.5 text-xs font-semibold text-white">
-            What Needs to Be Added for This Job Role (Click &ldquo;Add&rdquo; to boost Fit %)
+        <div className="border border-[#263345] bg-[#0F1722] p-4">
+          <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-[#F3F4F6]">
+              Suggested evidence bullets for missing requirements
+            </span>
+            <span className="text-xs text-[#94A3B8]">
+              Insert a bullet to verify the keyword in experience
+            </span>
           </div>
+
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
-            {suggestedBullets.map((item) => (
-              <div
-                key={item.term}
-                className="flex items-start justify-between gap-3 rounded-xl border border-[#1E293B] bg-[#111827] p-3 text-xs"
-              >
-                <div className="space-y-1">
-                  <span className="rounded bg-rose-500/15 px-2 py-0.5 font-mono text-[11px] font-semibold text-rose-300">
-                    + {item.term}
-                  </span>
-                  <p className="text-slate-300">{item.bullet}</p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => handleAddMissingSkill(item.term, item.bullet)}
-                  className="inline-flex shrink-0 items-center gap-1 rounded-lg bg-cyan-400 px-2.5 py-1.5 text-[11px] font-bold text-slate-950 transition hover:brightness-110"
+            {suggestedBullets.map((item) => {
+              const justAdded = recentlyAddedTerm === item.term;
+              return (
+                <div
+                  key={item.term}
+                  className="flex items-start justify-between gap-3 border border-[#263345] bg-[#131C26] p-3 text-xs"
                 >
-                  <PlusCircle className="h-3.5 w-3.5" />
-                  Add
-                </button>
-              </div>
-            ))}
+                  <div className="space-y-1">
+                    <span className="inline-block border border-[#FB7185]/35 bg-[#FB7185]/10 px-2 py-0.5 font-medium text-[#FB7185]">
+                      Missing: {item.term}
+                    </span>
+                    <p className="leading-relaxed text-[#94A3B8]">{item.bullet}</p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => handleAddMissingSkill(item.term, item.bullet)}
+                    className={`inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-[transform,background-color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] active:scale-[0.985] ${
+                      justAdded
+                        ? 'bg-[#34D399] text-[#0B1117]'
+                        : 'bg-[#E2A84B] text-[#0B1117] hover:bg-[#F0B95E]'
+                    }`}
+                  >
+                    {justAdded ? (
+                      <>
+                        <Check className="h-3.5 w-3.5" />
+                        <span>Added</span>
+                      </>
+                    ) : (
+                      <>
+                        <Plus className="h-3.5 w-3.5" />
+                        <span>Add bullet</span>
+                      </>
+                    )}
+                  </button>
+                </div>
+              );
+            })}
           </div>
         </div>
       )}
 
-      {/* Customizable Resume Editor + Live Formatted Template Sheet */}
-      <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+      {/* Split Editor & Illuminated Ivory A4 Sheet Preview */}
+      <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
         <div className="space-y-3 lg:col-span-5">
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
-              Target Role Subtitle
+            <label
+              htmlFor="target-role-input"
+              className="mb-1 block text-xs font-medium text-[#F3F4F6]"
+            >
+              Target role subtitle
             </label>
             <input
+              id="target-role-input"
               type="text"
               value={targetRole}
               onChange={(e) => setTargetRole(e.target.value)}
-              className="w-full rounded-xl border border-[#1E293B] bg-[#0B101D] px-3 py-2 text-xs font-medium text-white focus:border-cyan-400 focus:outline-none"
+              className="w-full border border-[#263345] bg-[#0B1117] px-3 py-2 text-xs font-medium text-[#F3F4F6] focus:border-[#E2A84B] focus:outline-none"
             />
           </div>
 
           <div>
-            <label className="mb-1 block text-xs font-medium text-slate-300">
-              Customize Your Resume Content
+            <label
+              htmlFor="resume-draft-editor"
+              className="mb-1 block text-xs font-medium text-[#F3F4F6]"
+            >
+              Edit resume content
             </label>
             <textarea
+              id="resume-draft-editor"
               value={draftText}
               onChange={(e) => {
                 setDraftText(e.target.value);
                 recalculateDraftFit(e.target.value);
               }}
-              rows={15}
-              className="w-full rounded-xl border border-[#1E293B] bg-[#0B101D] p-3.5 font-mono text-xs leading-relaxed text-slate-100 focus:border-cyan-400 focus:outline-none"
+              rows={16}
+              className="w-full border border-[#263345] bg-[#0B1117] p-3.5 text-xs leading-relaxed text-[#F3F4F6] focus:border-[#E2A84B] focus:outline-none"
             />
           </div>
         </div>
 
-        {/* Live Formatted Template Preview (Identical to Download PDF) */}
+        {/* Live Formatted Archival Ivory Print Sheet */}
         <div className="flex flex-col justify-between space-y-3 lg:col-span-7">
           <div>
-            <div className="mb-1 flex items-center justify-between text-xs text-slate-400">
-              <span>Live Formatted Template Preview ({activeTemplate.name})</span>
-              <span className="font-mono text-[11px] text-cyan-300">
-                1-Page Layout • Fit: {updatedScore}%
+            <div className="mb-1 flex items-center justify-between text-xs text-[#94A3B8]">
+              <span>Live sheet preview ({activeTemplate.name})</span>
+              <span className="tabular-metrics font-semibold text-[#E2A84B]">
+                A4 portrait • Fit {updatedScore}%
               </span>
             </div>
 
-            <div className="h-[410px] overflow-y-auto rounded-xl border border-slate-300 bg-white text-slate-900 shadow-2xl">
-              {selectedTemplate === 'sidebar_accent' ? (
+            <div
+              ref={previewScrollRef}
+              className="h-[440px] overflow-y-auto border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900 shadow-2xl"
+            >
+              {selectedTemplate === 'editorial_split' ? (
                 <div className="grid min-h-full grid-cols-12">
-                  <div className="col-span-4 bg-teal-900 p-4 text-white">
-                    <div className="text-sm font-extrabold tracking-wide uppercase">
+                  <div className="col-span-4 border-r-2 border-[#E2A84B] bg-[#0F1722] p-4 text-white">
+                    <div className="font-editorial text-sm font-bold tracking-wide text-white">
                       {structured.name}
                     </div>
-                    <div className="mt-1 text-[10px] font-bold tracking-wider text-teal-300 uppercase">
+                    <div className="mt-1 text-[10px] font-bold tracking-wider text-[#E2A84B] uppercase">
                       {structured.headline}
                     </div>
-                    <div className="mt-3 space-y-1 border-t border-teal-700 pt-2.5 text-[10px] text-teal-100">
+                    <div className="mt-3 space-y-1 border-t border-[#263345] pt-2.5 text-[10px] text-slate-300">
                       {structured.contactItems.map((m, idx) => (
                         <div key={idx}>{m}</div>
                       ))}
@@ -869,14 +967,41 @@ export function TailoredResumeBuilder({
                   <div className="col-span-8 space-y-2.5 p-4">
                     {structured.sections.map((sec) => (
                       <div key={sec.title}>
-                        <div className="text-[10.5px] font-extrabold tracking-widest text-teal-900 uppercase">
+                        <div className="border-b border-[#E2DDD2] pb-0.5 text-[10.5px] font-extrabold tracking-widest text-slate-900 uppercase">
                           {sec.title}
                         </div>
-                        <div className="mt-1 space-y-1 text-[10.5px] leading-snug text-slate-800">
-                          {sec.items.map((line, i) => (
-                            <p key={i}>{line}</p>
-                          ))}
-                        </div>
+                        {sec.title.includes('SKILL') ? (
+                          <div className="mt-1 grid grid-cols-3 gap-x-4 gap-y-1 text-[10px] text-slate-800">
+                            {sec.items.map((skill, idx) => (
+                              <div key={idx}>• {skill}</div>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="mt-1 space-y-1 text-[10.5px] leading-snug text-slate-800">
+                            {sec.items.map((line, i) => {
+                              const isBoldHead = isProjectOrRoleHeader(line);
+                              const isHighlighted =
+                                recentlyAddedTerm &&
+                                line
+                                  .toLowerCase()
+                                  .includes(`[${recentlyAddedTerm.toLowerCase()}]`);
+                              return (
+                                <p
+                                  key={i}
+                                  className={`${
+                                    isBoldHead ? 'pt-1 font-bold text-slate-900' : ''
+                                  } ${
+                                    isHighlighted
+                                      ? 'animate-proof-bullet animate-proof-highlight px-1 py-0.5'
+                                      : ''
+                                  }`}
+                                >
+                                  {line}
+                                </p>
+                              );
+                            })}
+                          </div>
+                        )}
                       </div>
                     ))}
                   </div>
@@ -885,30 +1010,34 @@ export function TailoredResumeBuilder({
                 <div className="p-6">
                   <div
                     className={
-                      selectedTemplate === 'modern_minimalist'
-                        ? 'mb-3 rounded-lg border-b-4 border-sky-500 bg-slate-900 p-4 text-white'
-                        : selectedTemplate === 'clean_professional'
-                          ? 'mb-3 border-b border-slate-400 pb-3 text-center'
-                          : 'mb-3 border-b border-slate-300 pb-2.5'
+                      selectedTemplate === 'atelier_gold'
+                        ? 'mb-3.5 border-b-2 border-[#E2A84B] bg-[#0F1722] p-4 text-white'
+                        : selectedTemplate === 'executive_classic'
+                          ? 'mb-3.5 border-b-2 border-slate-900 pb-3 text-center'
+                          : 'mb-3.5 border-l-4 border-amber-700 pl-3'
                     }
                   >
-                    <div className="text-xl font-extrabold tracking-wide uppercase">
+                    <div
+                      className={`text-xl font-extrabold tracking-wide uppercase ${
+                        selectedTemplate === 'executive_classic' ? 'font-editorial' : ''
+                      }`}
+                    >
                       {structured.name}
                     </div>
                     <div
                       className={`mt-0.5 text-xs font-bold tracking-wider uppercase ${
-                        selectedTemplate === 'modern_minimalist'
-                          ? 'text-sky-400'
-                          : 'text-slate-800'
+                        selectedTemplate === 'atelier_gold'
+                          ? 'text-[#E2A84B]'
+                          : 'text-amber-800'
                       }`}
                     >
                       {structured.headline}
                     </div>
                     <div
                       className={`mt-1.5 flex flex-wrap gap-4 text-[10px] ${
-                        selectedTemplate === 'clean_professional' ? 'justify-center' : ''
+                        selectedTemplate === 'executive_classic' ? 'justify-center' : ''
                       } ${
-                        selectedTemplate === 'modern_minimalist'
+                        selectedTemplate === 'atelier_gold'
                           ? 'text-slate-300'
                           : 'text-slate-700'
                       }`}
@@ -922,23 +1051,40 @@ export function TailoredResumeBuilder({
                   <div className="space-y-3">
                     {structured.sections.map((sec) => (
                       <div key={sec.title}>
-                        <div className="text-[10.5px] font-extrabold tracking-widest text-slate-900 uppercase">
+                        <div
+                          className={
+                            selectedTemplate === 'swiss_grid'
+                              ? 'border-l-2 border-amber-700 bg-[#F4F1EA] px-2 py-0.5 text-[10px] font-extrabold tracking-widest text-slate-900 uppercase'
+                              : 'border-b border-[#E2DDD2] pb-0.5 text-[10.5px] font-extrabold tracking-widest text-slate-900 uppercase'
+                          }
+                        >
                           {sec.title}
                         </div>
                         {sec.title.includes('SKILL') ? (
                           <div className="mt-1 grid grid-cols-3 gap-x-4 gap-y-1 text-[10px] text-slate-800">
                             {sec.items.map((skill, idx) => (
-                              <div key={idx}>{skill}</div>
+                              <div key={idx}>• {skill}</div>
                             ))}
                           </div>
                         ) : (
                           <div className="mt-1 space-y-1 text-[10.5px] leading-snug text-slate-800">
                             {sec.items.map((line, i) => {
                               const isBoldHead = isProjectOrRoleHeader(line);
+                              const isHighlighted =
+                                recentlyAddedTerm &&
+                                line
+                                  .toLowerCase()
+                                  .includes(`[${recentlyAddedTerm.toLowerCase()}]`);
                               return (
                                 <p
                                   key={i}
-                                  className={isBoldHead ? 'pt-1 font-bold text-slate-900' : ''}
+                                  className={`${
+                                    isBoldHead ? 'pt-1 font-bold text-slate-900' : ''
+                                  } ${
+                                    isHighlighted
+                                      ? 'animate-proof-bullet animate-proof-highlight px-1 py-0.5'
+                                      : ''
+                                  }`}
                                 >
                                   {line}
                                 </p>
@@ -954,22 +1100,25 @@ export function TailoredResumeBuilder({
             </div>
           </div>
 
-          {/* Dedicated Download as PDF Button Below Live Template Preview */}
-          <div className="flex items-center justify-between rounded-xl border border-[#1E293B] bg-[#0E1424] px-4 py-2.5">
-            <span className="text-xs text-slate-300">
-              Download formatted 1-page <strong className="text-white">{activeTemplate.name}</strong> resume
+          {/* Dedicated PDF Export Footer Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-[#263345] bg-[#0F1722] px-4 py-2.5">
+            <span className="text-xs text-[#94A3B8]">
+              Ready to export as{' '}
+              <strong className="font-semibold text-[#F3F4F6]">
+                {activeTemplate.name}
+              </strong>
             </span>
             <button
               type="button"
               onClick={handleDownloadResumePdf}
-              className="inline-flex items-center gap-1.5 rounded-lg bg-gradient-to-r from-cyan-400 to-sky-500 px-3.5 py-1.5 text-xs font-bold text-slate-950 transition hover:brightness-110"
+              className="inline-flex items-center gap-1.5 bg-[#E2A84B] px-4 py-1.5 text-xs font-semibold text-[#0B1117] transition-[transform,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:bg-[#F0B95E] active:scale-[0.985]"
             >
               <FileDown className="h-3.5 w-3.5" />
-              Download as PDF
+              Download one-page PDF
             </button>
           </div>
         </div>
       </div>
-    </div>
+    </section>
   );
 }

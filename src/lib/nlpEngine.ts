@@ -38,13 +38,6 @@ export interface GapAnalysisResult {
 const STOPWORD_SET = new Set(stopwords.map((w) => w.toLowerCase()));
 const ACTION_VERB_SET = new Set(actionVerbs.map((v) => v.toLowerCase()));
 
-const HARD_SKILL_DOMAIN_MAP = new Map<string, string>();
-Object.entries(taxonomy).forEach(([domain, skills]) => {
-  skills.forEach((skill) => {
-    HARD_SKILL_DOMAIN_MAP.set(skill.toLowerCase(), domain);
-  });
-});
-
 // Build reverse lookup for synonyms: alias -> canonical term
 const ALIAS_MAP = new Map<string, string>();
 Object.entries(synonyms).forEach(([canonical, aliases]) => {
@@ -53,6 +46,44 @@ Object.entries(synonyms).forEach(([canonical, aliases]) => {
   aliases.forEach((alias) => {
     ALIAS_MAP.set(alias.toLowerCase(), canonLower);
   });
+});
+
+const HARD_SKILL_DOMAIN_MAP = new Map<string, string>();
+Object.entries(taxonomy).forEach(([domain, skills]) => {
+  skills.forEach((skill) => {
+    const canonical = ALIAS_MAP.get(skill.toLowerCase()) || skill.toLowerCase();
+    HARD_SKILL_DOMAIN_MAP.set(canonical, domain);
+  });
+});
+
+const CORE_CLOUD_AND_DEVOPS_SKILLS = [
+  'docker',
+  'kubernetes',
+  'aws',
+  'azure',
+  'gcp',
+  'terraform',
+  'ansible',
+  'jenkins',
+  'github actions',
+  'ci/cd',
+  'linux',
+  'nginx',
+  'postgresql',
+  'mysql',
+  'mongodb',
+  'redis',
+  'elasticsearch',
+  'kafka',
+  'graphql',
+  'rest api',
+];
+
+CORE_CLOUD_AND_DEVOPS_SKILLS.forEach((skill) => {
+  const canonical = ALIAS_MAP.get(skill) || skill;
+  if (!HARD_SKILL_DOMAIN_MAP.has(canonical)) {
+    HARD_SKILL_DOMAIN_MAP.set(canonical, 'cloud_and_devops');
+  }
 });
 
 export function normalizeText(raw: string): string {
@@ -198,9 +229,9 @@ export function analyzeGap(resumeText: string, jdText: string): GapAnalysisResul
     return b.jdCount - a.jdCount;
   });
 
-  const calcWeightedRate = (cat: KeywordCategory): number => {
+  const calcWeightedRate = (cat: KeywordCategory): { score: number; hasItems: boolean } => {
     const items = results.filter((r) => r.category === cat);
-    if (items.length === 0) return 100;
+    if (items.length === 0) return { score: 0, hasItems: false };
 
     let earned = 0;
     let total = 0;
@@ -214,17 +245,28 @@ export function analyzeGap(resumeText: string, jdText: string): GapAnalysisResul
       }
     }
 
-    return Math.round((earned / total) * 100);
+    return {
+      score: Math.round((earned / total) * 100),
+      hasItems: true,
+    };
   };
 
-  const hardSkillScore = calcWeightedRate('hard_skill');
-  const domainScore = calcWeightedRate('domain_term');
-  const verbScore = calcWeightedRate('action_verb');
+  const hard = calcWeightedRate('hard_skill');
+  const domain = calcWeightedRate('domain_term');
+  const verb = calcWeightedRate('action_verb');
 
-  // Weighted overall score: Hard Skills 60%, Domain Terms 25%, Action Verbs 15%
-  const overallScore = Math.round(
-    hardSkillScore * 0.6 + domainScore * 0.25 + verbScore * 0.15
-  );
+  // Redistribute weights across only the categories actually present in the JD
+  const activeWeight =
+    (hard.hasItems ? 0.6 : 0) +
+    (domain.hasItems ? 0.25 : 0) +
+    (verb.hasItems ? 0.15 : 0);
+
+  const weightedSum =
+    (hard.hasItems ? hard.score * 0.6 : 0) +
+    (domain.hasItems ? domain.score * 0.25 : 0) +
+    (verb.hasItems ? verb.score * 0.15 : 0);
+
+  const overallScore = activeWeight > 0 ? Math.round(weightedSum / activeWeight) : 0;
 
   const strongMatch = results.filter((r) => r.status === 'strong_match').length;
   const skillsOnly = results.filter((r) => r.status === 'skills_only').length;
@@ -236,9 +278,9 @@ export function analyzeGap(resumeText: string, jdText: string): GapAnalysisResul
   return {
     overallScore,
     breakdown: {
-      hardSkillScore,
-      domainScore,
-      verbScore,
+      hardSkillScore: hard.score,
+      domainScore: domain.score,
+      verbScore: verb.score,
     },
     summaryCounts: {
       strongMatch,

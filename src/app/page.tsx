@@ -1,13 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { X, Trash2, Clock, Search, Bell } from 'lucide-react';
+import { useEffect, useRef, useState } from 'react';
+import { X, Trash2, Clock, History } from 'lucide-react';
+import { LandingHero } from '@/components/LandingHero';
 import { Sidebar } from '@/components/Sidebar';
 import { InputWorkspace } from '@/components/InputWorkspace';
+import { AtsScoreBanner } from '@/components/AtsScoreBanner';
 import { KeywordMatrix } from '@/components/KeywordMatrix';
 import { AnnotatedPreview } from '@/components/AnnotatedPreview';
 import { TailoredResumeBuilder } from '@/components/TailoredResumeBuilder';
 import { BulletHelperModal } from '@/components/BulletHelperModal';
+import { LiveLoadingScreen } from '@/components/LiveLoadingScreen';
 import { analyzeGap, type GapAnalysisResult, type KeywordResult } from '@/lib/nlpEngine';
 import { ROLE_PRESETS, SAMPLE_RESUME } from '@/lib/sampleData';
 
@@ -26,6 +29,8 @@ interface HistoryEntry {
 const HISTORY_STORAGE_KEY = 'rolefit_analysis_history_v1';
 
 export default function HomePage() {
+  const [showLanding, setShowLanding] = useState(true);
+  const [loadingMode, setLoadingMode] = useState<'boot' | 'analyzing' | null>(null);
   const [resumeText, setResumeText] = useState('');
   const [resumeFileName, setResumeFileName] = useState<string | undefined>(undefined);
   const [resumeWarning, setResumeWarning] = useState<string | undefined>(undefined);
@@ -38,6 +43,7 @@ export default function HomePage() {
   const [activeSection, setActiveSection] = useState('workspace');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [resumePdfExporter, setResumePdfExporter] = useState<(() => void) | null>(null);
+  const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
     try {
@@ -51,7 +57,24 @@ export default function HomePage() {
     } catch {
       // Ignore storage errors
     }
+
+    return () => {
+      if (timerRef.current) {
+        window.clearTimeout(timerRef.current);
+      }
+    };
   }, []);
+
+  useEffect(() => {
+    if (!isHistoryOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsHistoryOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isHistoryOpen]);
 
   const persistHistory = (next: HistoryEntry[]) => {
     setHistory(next);
@@ -60,6 +83,38 @@ export default function HomePage() {
     } catch {
       // Ignore storage errors
     }
+  };
+
+  const handleEnterWorkspace = (targetSection = 'workspace') => {
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    setLoadingMode('boot');
+    timerRef.current = window.setTimeout(() => {
+      setLoadingMode(null);
+      setShowLanding(false);
+      setActiveSection(targetSection);
+
+      if (targetSection !== 'workspace') {
+        window.requestAnimationFrame(() => {
+          const el = document.getElementById(targetSection);
+          if (el) {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          }
+        });
+      }
+    }, 380);
+  };
+
+  const handleLoadSampleAndEnter = () => {
+    const defaultPreset = ROLE_PRESETS[0];
+    setResumeText(SAMPLE_RESUME);
+    setResumeFileName('alex-mercer-resume.txt');
+    setResumeWarning(undefined);
+    setSelectedPresetId(defaultPreset.id);
+    setJdText(defaultPreset.jdSample);
+    setAnalysis(null);
+    setSelectedGapItem(null);
+    setStatusMessage('Loaded sample resume and Senior Backend Engineer job description.');
+    handleEnterWorkspace('workspace');
   };
 
   const handleNavigate = (sectionId: string) => {
@@ -79,7 +134,7 @@ export default function HomePage() {
     setJdText(defaultPreset.jdSample);
     setAnalysis(null);
     setSelectedGapItem(null);
-    setStatusMessage('Loaded sample resume and Senior Backend Engineer JD.');
+    setStatusMessage('Loaded sample resume and Senior Backend Engineer job description.');
   };
 
   const handleSelectPreset = (presetId: string) => {
@@ -90,7 +145,7 @@ export default function HomePage() {
       setJdText(found.jdSample);
       setAnalysis(null);
       setSelectedGapItem(null);
-      setStatusMessage(`Loaded "${found.label}" sample job description.`);
+      setStatusMessage(`Loaded "${found.label}" job description.`);
     }
   };
 
@@ -106,33 +161,49 @@ export default function HomePage() {
   };
 
   const handleAnalyze = () => {
-    const start = performance.now();
-    const result = analyzeGap(resumeText, jdText);
-    const elapsedMs = (performance.now() - start).toFixed(1);
-    setAnalysis(result);
-    setSelectedGapItem(null);
-    setActiveSection('matrix');
-    setStatusMessage(`Analyzed in ${elapsedMs} ms • ${result.overallScore}% Fit • ${result.summaryCounts.missing} items to add.`);
+    if (timerRef.current) window.clearTimeout(timerRef.current);
+    setLoadingMode('analyzing');
 
-    const presetObj = ROLE_PRESETS.find((p) => p.id === selectedPresetId);
-    const firstJdLine =
-      jdText
-        .split(/\r?\n/)
-        .map((l) => l.trim())
-        .find(Boolean) || 'Custom Role';
-    const entry: HistoryEntry = {
-      id: `${Date.now()}`,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-      resumeLabel: resumeFileName || 'Pasted Resume',
-      jdLabel: presetObj ? presetObj.label : firstJdLine.slice(0, 36),
-      score: result.overallScore,
-      missingCount: result.summaryCounts.missing,
-      resumeText,
-      jdText,
-      analysis: result,
-    };
+    timerRef.current = window.setTimeout(() => {
+      const start = performance.now();
+      const result = analyzeGap(resumeText, jdText);
+      const elapsedMs = (performance.now() - start).toFixed(1);
 
-    persistHistory([entry, ...history].slice(0, 8));
+      setLoadingMode(null);
+      setAnalysis(result);
+      setSelectedGapItem(null);
+      setActiveSection('ats-score');
+      setStatusMessage(
+        `Analyzed in ${elapsedMs} ms: ${result.overallScore}% fit with ${result.summaryCounts.missing} missing items.`
+      );
+
+      const presetObj = ROLE_PRESETS.find((p) => p.id === selectedPresetId);
+      const firstJdLine =
+        jdText
+          .split(/\r?\n/)
+          .map((l) => l.trim())
+          .find(Boolean) || 'Custom role';
+      const entry: HistoryEntry = {
+        id: `${Date.now()}`,
+        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        resumeLabel: resumeFileName || 'Pasted resume',
+        jdLabel: presetObj ? presetObj.label : firstJdLine.slice(0, 36),
+        score: result.overallScore,
+        missingCount: result.summaryCounts.missing,
+        resumeText,
+        jdText,
+        analysis: result,
+      };
+
+      persistHistory([entry, ...history].slice(0, 8));
+
+      window.requestAnimationFrame(() => {
+        const el = document.getElementById('ats-score');
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }, 420);
   };
 
   const handleRestoreHistory = (item: HistoryEntry) => {
@@ -148,7 +219,7 @@ export default function HomePage() {
 
   const handleClearHistory = () => {
     persistHistory([]);
-    setStatusMessage('Cleared saved local analysis history.');
+    setStatusMessage('Cleared saved local snapshots.');
   };
 
   const handleExportCustomizedResumePdf = () => {
@@ -159,76 +230,105 @@ export default function HomePage() {
     }
   };
 
+  if (showLanding) {
+    return (
+      <>
+        <LandingHero
+          onStart={handleEnterWorkspace}
+          onLoadSampleAndStart={handleLoadSampleAndEnter}
+        />
+        <LiveLoadingScreen
+          visible={loadingMode !== null}
+          mode={loadingMode || 'boot'}
+        />
+      </>
+    );
+  }
+
   return (
-    <div className="flex min-h-screen flex-col bg-[#0B101D] text-slate-100 lg:flex-row">
+    <div className="flex min-h-screen flex-col bg-[#0B1117] text-[#F3F4F6] lg:flex-row">
       <Sidebar
         activeSection={activeSection}
         onNavigate={handleNavigate}
         onLoadSample={handleLoadSample}
         onToggleHistory={() => setIsHistoryOpen((prev) => !prev)}
         onExportReport={analysis ? handleExportCustomizedResumePdf : undefined}
+        onBackHome={() => setShowLanding(true)}
+        hasAnalysis={Boolean(analysis)}
         historyCount={history.length}
         resumeFileName={resumeFileName}
       />
 
       <div className="flex-1 overflow-x-hidden">
-        <header className="no-print sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#1E293B] bg-[#0B101D]/90 px-6 py-3.5 backdrop-blur">
+        <header className="no-print sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b border-[#263345] bg-[#0F1722]/95 px-6 py-3.5 backdrop-blur-xs">
           <div>
-            <h1 className="text-base font-semibold text-white">
-              Resume Alignment &amp; Template Studio
+            <h1 className="font-editorial text-2xl leading-tight font-normal text-[#F3F4F6]">
+              Resume alignment studio
             </h1>
-            <p className="text-[11px] text-slate-400">
-              Upload resume &amp; job role → see fit % &amp; what to add → customize template &amp; download PDF
+            <p className="text-xs text-[#94A3B8]">
+              Audit keyword evidence against the target role and typeset a one-page PDF.
             </p>
           </div>
 
           <div className="flex items-center gap-2.5">
             {analysis && (
-              <div className="hidden items-center gap-1 rounded-xl border border-[#1E293B] bg-[#111827] p-1 md:flex">
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('matrix')}
-                  className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-[#1E293B] hover:text-rose-300"
-                >
-                  What to Add
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('builder')}
-                  className="rounded-lg bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 transition hover:bg-cyan-500/25"
-                >
-                  Tailored Resume &amp; Templates
-                </button>
-              </div>
+              <nav
+                aria-label="Jump to report section"
+                className="hidden items-center border border-[#263345] bg-[#131C26] p-0.5 md:flex"
+              >
+                {[
+                  { id: 'ats-score', label: 'ATS score' },
+                  { id: 'matrix', label: 'What to add' },
+                  { id: 'builder', label: 'Typeset & export' },
+                ].map((tab) => {
+                  const isActive = activeSection === tab.id;
+                  return (
+                    <button
+                      key={tab.id}
+                      type="button"
+                      onClick={() => handleNavigate(tab.id)}
+                      className={`px-3 py-1 text-xs transition-colors duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] ${
+                        isActive
+                          ? 'bg-[#E2A84B] font-semibold text-[#0B1117]'
+                          : 'text-[#94A3B8] hover:text-[#F3F4F6]'
+                      }`}
+                    >
+                      {tab.label}
+                    </button>
+                  );
+                })}
+              </nav>
             )}
 
-            <div className="hidden items-center gap-2 rounded-xl border border-[#1E293B] bg-[#111827] px-3 py-1.5 text-xs text-slate-400 sm:flex">
-              <Search className="h-3.5 w-3.5 text-cyan-400" />
-              <span className="font-mono text-[11px]">
+            <div className="tabular-metrics hidden items-center gap-2 border border-[#263345] bg-[#131C26] px-3 py-1.5 text-xs text-[#F3F4F6] sm:flex">
+              <span>
                 {analysis
-                  ? `${analysis.overallScore}% Fit • ${analysis.summaryCounts.missing} To Add`
-                  : 'Ready to scan resume & JD'}
+                  ? `${analysis.overallScore}% fit • ${analysis.summaryCounts.missing} missing`
+                  : 'Ready to audit'}
               </span>
             </div>
 
             <button
               type="button"
               onClick={() => setIsHistoryOpen(true)}
-              title="Recent Analyses"
-              className="relative rounded-xl border border-[#1E293B] bg-[#111827] p-2 text-slate-300 transition hover:border-cyan-500/40 hover:text-cyan-300"
+              title="Open saved snapshots"
+              className="relative inline-flex items-center gap-1.5 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition-[transform,border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B]/60 hover:bg-[#1A2533] active:scale-[0.985]"
             >
-              <Bell className="h-4 w-4" />
+              <History className="h-3.5 w-3.5 text-[#E2A84B]" />
+              <span className="hidden sm:inline">History</span>
               {history.length > 0 && (
-                <span className="absolute -top-1 -right-1 h-2 w-2 rounded-full bg-cyan-400" />
+                <span className="tabular-metrics bg-[#E2A84B] px-1.5 py-0.2 text-[11px] font-bold text-[#0B1117]">
+                  {history.length}
+                </span>
               )}
             </button>
           </div>
         </header>
 
-        <main className="mx-auto max-w-7xl space-y-6 p-4 sm:p-6">
+        <main className="mx-auto max-w-6xl space-y-6 p-4 sm:p-6">
           <div
             id="workspace"
-            className="rounded-2xl border border-[#1E293B] bg-[#111827] p-1 shadow-lg transition-all duration-300 [&_.bg-white]:!bg-[#111827] [&_.bg-\[\#F8FAFC\]]:!bg-[#0E1424] [&_.border-\[\#E2E8F0\]]:!border-[#1E293B] [&_.text-\[\#0F172A\]]:!text-slate-100 [&_.text-\[\#475569\]]:!text-slate-400 [&_textarea]:!bg-[#0B101D] [&_textarea]:!text-slate-100 [&_select]:!bg-[#0B101D] [&_select]:!text-slate-100"
+            className="animate-atelier-in border border-[#263345] bg-[#131C26] p-1"
           >
             <InputWorkspace
               resumeText={resumeText}
@@ -255,17 +355,18 @@ export default function HomePage() {
 
           {analysis && (
             <section className="space-y-6">
-              <div
-                id="matrix"
-                className="transition-all duration-300 [&_.bg-white]:!bg-[#111827] [&_.bg-\[\#F8FAFC\]]:!bg-[#0E1424] [&_.border-\[\#E2E8F0\]]:!border-[#1E293B] [&_.border-\[\#F1F5F9\]]:!border-[#1E293B] [&_.text-\[\#0F172A\]]:!text-slate-100 [&_.text-\[\#475569\]]:!text-slate-400"
-              >
+              <div className="animate-stagger-1">
+                <AtsScoreBanner analysis={analysis} />
+              </div>
+
+              <div id="matrix" className="animate-stagger-2 border border-[#263345] bg-[#131C26]">
                 <KeywordMatrix
                   results={analysis.results}
                   onSelectMissingTerm={(item) => setSelectedGapItem(item)}
                 />
               </div>
 
-              <div className="transition-all duration-300 [&_.bg-white]:!bg-[#111827] [&_.bg-\[\#F8FAFC\]\/70]:!bg-[#0B101D] [&_.border-\[\#E2E8F0\]]:!border-[#1E293B] [&_.text-\[\#0F172A\]]:!text-slate-100 [&_.text-\[\#475569\]]:!text-slate-400">
+              <div className="animate-stagger-3 border border-[#263345] bg-[#131C26]">
                 <AnnotatedPreview
                   resumeText={resumeText}
                   results={analysis.results}
@@ -273,7 +374,7 @@ export default function HomePage() {
                 />
               </div>
 
-              <div id="builder" className="transition-all duration-300">
+              <div id="builder" className="animate-stagger-4">
                 <TailoredResumeBuilder
                   resumeText={resumeText}
                   jdText={jdText}
@@ -286,91 +387,104 @@ export default function HomePage() {
           )}
 
           {statusMessage && (
-            <div className="rounded-xl border border-[#1E293B] bg-[#111827] px-4 py-3 font-mono text-xs text-cyan-300">
+            <div className="border border-[#263345] bg-[#131C26] px-4 py-2.5 text-xs text-[#94A3B8]">
               {statusMessage}
             </div>
           )}
         </main>
       </div>
 
-      {isHistoryOpen && (
-        <div
-          className="fixed inset-0 z-40 flex justify-end bg-slate-950/70 backdrop-blur-xs"
-          onClick={() => setIsHistoryOpen(false)}
+      {/* Interruptible Slide-Over History Drawer */}
+      <div
+        aria-hidden={!isHistoryOpen}
+        className={`fixed inset-0 z-40 flex justify-end bg-[#0B1117]/70 backdrop-blur-xs transition-[opacity,visibility] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] ${
+          isHistoryOpen ? 'visible pointer-events-auto opacity-100' : 'invisible pointer-events-none opacity-0'
+        }`}
+        onClick={() => setIsHistoryOpen(false)}
+      >
+        <aside
+          className={`flex h-full w-full max-w-sm flex-col border-l border-[#263345] bg-[#131C26] p-5 transition-[transform,visibility] duration-[var(--duration-base)] ease-[var(--ease-out-quint)] ${
+            isHistoryOpen ? 'visible translate-x-0' : 'invisible translate-x-full'
+          }`}
+          onClick={(e) => e.stopPropagation()}
         >
-          <aside
-            className="flex h-full w-full max-w-sm flex-col border-l border-[#1E293B] bg-[#0E1424] p-5 shadow-2xl"
-            onClick={(e) => e.stopPropagation()}
-          >
-            <div className="mb-4 flex items-center justify-between border-b border-[#1E293B] pb-3">
-              <div>
-                <h2 className="text-sm font-semibold text-white">Recent Analyses</h2>
-                <p className="text-xs text-slate-400">Stored locally in your browser</p>
-              </div>
-              <div className="flex items-center gap-1">
-                {history.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={handleClearHistory}
-                    title="Clear history"
-                    className="rounded-lg p-1.5 text-slate-400 transition hover:bg-rose-500/10 hover:text-rose-400"
-                  >
-                    <Trash2 className="h-4 w-4" />
-                  </button>
-                )}
+          <div className="mb-4 flex items-center justify-between border-b border-[#263345] pb-3">
+            <div>
+              <h2 className="font-editorial text-xl font-normal text-[#F3F4F6]">
+                Saved snapshots
+              </h2>
+              <p className="text-xs text-[#94A3B8]">
+                Stored locally in your browser
+              </p>
+            </div>
+            <div className="flex items-center gap-1">
+              {history.length > 0 && (
                 <button
                   type="button"
-                  onClick={() => setIsHistoryOpen(false)}
-                  aria-label="Close history drawer"
-                  className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#1E293B] hover:text-white"
+                  onClick={handleClearHistory}
+                  title="Clear saved snapshots"
+                  className="p-1.5 text-[#94A3B8] transition-colors duration-[var(--duration-fast)] hover:text-[#FB7185]"
                 >
-                  <X className="h-4 w-4" />
+                  <Trash2 className="h-4 w-4" />
                 </button>
-              </div>
+              )}
+              <button
+                type="button"
+                onClick={() => setIsHistoryOpen(false)}
+                aria-label="Close history drawer"
+                className="p-1.5 text-[#94A3B8] transition-colors duration-[var(--duration-fast)] hover:text-[#F3F4F6]"
+              >
+                <X className="h-4 w-4" />
+              </button>
             </div>
+          </div>
 
-            {history.length === 0 ? (
-              <div className="flex flex-1 flex-col items-center justify-center text-center text-xs text-slate-400">
-                <Clock className="mb-2 h-6 w-6 text-slate-500" />
-                <p>No saved runs yet.</p>
-                <p className="mt-1 text-[11px] text-slate-500">
-                  Click Analyze Keyword Gap to record a local snapshot.
-                </p>
-              </div>
-            ) : (
-              <div className="flex-1 space-y-2.5 overflow-y-auto">
-                {history.map((item) => (
-                  <button
-                    key={item.id}
-                    type="button"
-                    onClick={() => handleRestoreHistory(item)}
-                    className="w-full rounded-xl border border-[#1E293B] bg-[#111827] p-3 text-left transition hover:border-cyan-500/50"
-                  >
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="truncate text-xs font-semibold text-white">
-                        {item.jdLabel}
-                      </span>
-                      <span className="rounded-full bg-cyan-500/15 px-2 py-0.5 font-mono text-xs font-bold text-cyan-300">
-                        {item.score}%
-                      </span>
-                    </div>
-                    <div className="mt-1 flex items-center justify-between text-[11px] text-slate-400">
-                      <span className="truncate">{item.resumeLabel}</span>
-                      <span className="font-mono">
-                        {item.missingCount} gaps • {item.timestamp}
-                      </span>
-                    </div>
-                  </button>
-                ))}
-              </div>
-            )}
-          </aside>
-        </div>
-      )}
+          {history.length === 0 ? (
+            <div className="flex flex-1 flex-col items-center justify-center px-4 text-center text-xs text-[#94A3B8]">
+              <Clock className="mb-2 h-5 w-5 text-[#E2A84B]" />
+              <p className="font-medium text-[#F3F4F6]">No saved runs yet</p>
+              <p className="mt-1 leading-relaxed">
+                Run an analysis on your resume and job description to save a snapshot here.
+              </p>
+            </div>
+          ) : (
+            <div className="flex-1 space-y-2.5 overflow-y-auto">
+              {history.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => handleRestoreHistory(item)}
+                  className="w-full border border-[#263345] bg-[#0F1722] p-3 text-left transition-[transform,border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:bg-[#1A2533] active:scale-[0.99]"
+                >
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold text-[#F3F4F6]">
+                      {item.jdLabel}
+                    </span>
+                    <span className="tabular-metrics bg-[#E2A84B]/15 px-2 py-0.5 text-xs font-bold text-[#E2A84B]">
+                      {item.score}%
+                    </span>
+                  </div>
+                  <div className="mt-1 flex items-center justify-between text-[11px] text-[#94A3B8]">
+                    <span className="truncate">{item.resumeLabel}</span>
+                    <span className="tabular-metrics">
+                      {item.missingCount} missing at {item.timestamp}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </div>
+          )}
+        </aside>
+      </div>
 
       <BulletHelperModal
         selectedTerm={selectedGapItem}
         onClose={() => setSelectedGapItem(null)}
+      />
+
+      <LiveLoadingScreen
+        visible={loadingMode !== null}
+        mode={loadingMode || 'analyzing'}
       />
     </div>
   );

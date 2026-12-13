@@ -1,9 +1,53 @@
 @import "tailwindcss";
 
-@keyframes fadeUp {
+:root {
+  --bg-obsidian: #0B1117;
+  --bg-slate: #131C26;
+  --bg-elevated: #1A2533;
+  --border-subtle: #263345;
+  --text-primary: #F3F4F6;
+  --text-muted: #94A3B8;
+  --accent-gold: #E2A84B;
+  --accent-gold-hover: #F0B95E;
+  --accent-emerald: #34D399;
+  --accent-amber: #FBBF24;
+  --accent-rose: #FB7185;
+  --sheet-ivory: #FDFCF9;
+
+  /* Motion tokens */
+  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --duration-fast: 150ms;
+  --duration-base: 260ms;
+  --duration-slow: 420ms;
+}
+
+@layer base {
+  body {
+    background-color: var(--bg-obsidian);
+    color: var(--text-primary);
+    font-family: var(--font-sans), system-ui, -apple-system, sans-serif;
+    font-variant-numeric: tabular-nums;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent-gold);
+    outline-offset: 2px;
+  }
+}
+
+.font-editorial {
+  font-family: var(--font-display), Georgia, serif;
+}
+
+.tabular-metrics {
+  font-variant-numeric: tabular-nums;
+}
+
+@keyframes atelier-reveal {
   from {
     opacity: 0;
-    transform: translateY(12px);
+    transform: translateY(10px);
   }
   to {
     opacity: 1;
@@ -11,29 +55,91 @@
   }
 }
 
-@keyframes pulseGlow {
-  0%, 100% {
-    box-shadow: 0 0 18px rgba(56, 189, 248, 0.16);
+@keyframes proof-bullet-enter {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes proof-highlight-fade {
+  0% {
+    background-color: rgba(226, 168, 75, 0.28);
+  }
+  100% {
+    background-color: transparent;
+  }
+}
+
+@keyframes scan-beam {
+  0% {
+    transform: translateY(0px);
+    opacity: 0.35;
   }
   50% {
-    box-shadow: 0 0 28px rgba(56, 189, 248, 0.34);
+    transform: translateY(44px);
+    opacity: 1;
+  }
+  100% {
+    transform: translateY(0px);
+    opacity: 0.35;
   }
 }
 
-.animate-fade-up {
-  animation: fadeUp 0.4s cubic-bezier(0.16, 1, 0.3, 1) both;
+.animate-atelier-in {
+  animation: atelier-reveal var(--duration-base) var(--ease-out-quint) both;
 }
 
-.glow-cyan {
-  animation: pulseGlow 3.2s ease-in-out infinite;
+.animate-stagger-1 {
+  animation: atelier-reveal var(--duration-base) var(--ease-out-quint) 40ms both;
+}
+
+.animate-stagger-2 {
+  animation: atelier-reveal var(--duration-base) var(--ease-out-quint) 100ms both;
+}
+
+.animate-stagger-3 {
+  animation: atelier-reveal var(--duration-base) var(--ease-out-quint) 160ms both;
+}
+
+.animate-stagger-4 {
+  animation: atelier-reveal var(--duration-base) var(--ease-out-quint) 220ms both;
+}
+
+.animate-proof-bullet {
+  animation: proof-bullet-enter var(--duration-base) var(--ease-out-quint) both;
+}
+
+.animate-proof-highlight {
+  animation: proof-highlight-fade 1200ms var(--ease-out-quint) forwards;
+}
+
+.animate-scan-beam {
+  animation: scan-beam 1600ms ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 @media print {
   .no-print {
     display: none !important;
   }
+
   body {
-    background: #ffffff !important;
-    color: #0f172a !important;
+    background: #FFFFFF !important;
+    color: #0F172A !important;
   }
 }

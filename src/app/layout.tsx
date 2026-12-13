@@ -1,20 +1,23 @@
 import type { Metadata } from 'next';
-import { Inter, JetBrains_Mono } from 'next/font/google';
+import { Fraunces, Plus_Jakarta_Sans } from 'next/font/google';
 import './globals.css';
 
-const inter = Inter({
+const fraunces = Fraunces({
   subsets: ['latin'],
-  variable: '--font-inter',
+  weight: ['400', '500', '600'],
+  variable: '--font-display',
 });
 
-const jetbrainsMono = JetBrains_Mono({
+const plusJakarta = Plus_Jakarta_Sans({
   subsets: ['latin'],
-  variable: '--font-mono',
+  weight: ['400', '500', '600', '700'],
+  variable: '--font-sans',
 });
 
 export const metadata: Metadata = {
-  title: 'RoleFit AI — Dark ATS & Resume Alignment Dashboard',
-  description: 'Local-first resume gap analyzer, multi-ring breakdown, and tailored resume builder.',
+  title: 'RoleFit — Executive Resume Alignment & Typesetting Studio',
+  description:
+    'Audit your resume against any job description, verify skill evidence, and export a formatted one-page PDF directly in your browser.',
 };
 
 export default function RootLayout({
@@ -23,8 +26,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${inter.variable} ${jetbrainsMono.variable} dark`}>
-      <body className="min-h-screen bg-[#0B101D] font-sans text-slate-100 antialiased selection:bg-cyan-500/30 selection:text-cyan-200">
+    <html lang="en" className={`${fraunces.variable} ${plusJakarta.variable}`}>
+      <body className="min-h-screen bg-[#0B1117] font-sans text-[#F3F4F6] antialiased selection:bg-[#E2A84B]/25 selection:text-[#F6D38B]">
         {children}
       </body>
     </html>

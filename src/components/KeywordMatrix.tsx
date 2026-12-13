@@ -1,197 +1,182 @@
 'use client';
 
-import { useState } from 'react';
-import { Plus, Check, AlertCircle, Sparkles } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { Check, AlertTriangle, XCircle, Plus, Search } from 'lucide-react';
 import type { KeywordResult } from '@/lib/nlpEngine';
 
 interface KeywordMatrixProps {
   results: KeywordResult[];
-  onSelectMissingTerm?: (item: KeywordResult) => void;
+  onSelectMissingTerm: (item: KeywordResult) => void;
 }
 
-type FilterTab =
-  | 'all_gaps'
-  | 'high_priority'
-  | 'skills_only'
-  | 'hard_skills'
-  | 'action_verbs'
-  | 'matched';
+type StatusFilter = 'all' | 'missing' | 'skills_only' | 'proven';
 
-export function KeywordMatrix({ results, onSelectMissingTerm }: KeywordMatrixProps) {
-  const [activeTab, setActiveTab] = useState<FilterTab>('all_gaps');
+export function KeywordMatrix({
+  results,
+  onSelectMissingTerm,
+}: KeywordMatrixProps) {
+  const [filter, setFilter] = useState<StatusFilter>('all');
+  const [query, setQuery] = useState('');
 
-  const gaps = results.filter((r) => r.status === 'missing');
-  const highPriorityGaps = results.filter(
-    (r) => r.status === 'missing' && (r.priorityJdCount > 0 || r.jdCount >= 3)
-  );
-  const skillsOnlyItems = results.filter((r) => r.status === 'skills_only');
-  const missingHardSkills = gaps.filter((r) => r.category === 'hard_skill');
-  const missingActionVerbs = gaps.filter((r) => r.category === 'action_verb');
-  const matchedItems = results.filter((r) => r.status === 'strong_match');
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return results.filter((item) => {
+      if (q && !item.term.toLowerCase().includes(q)) return false;
+      if (filter === 'all') return true;
+      if (filter === 'missing') return item.status === 'missing';
+      if (filter === 'skills_only') return item.status === 'skills_only';
+      return item.status !== 'missing' && item.status !== 'skills_only';
+    });
+  }, [results, filter, query]);
 
-  const tabs: { id: FilterTab; label: string; count: number }[] = [
-    { id: 'all_gaps', label: 'All Gaps', count: gaps.length },
-    { id: 'high_priority', label: 'High Priority', count: highPriorityGaps.length },
-    { id: 'skills_only', label: 'Skills-Only', count: skillsOnlyItems.length },
-    { id: 'hard_skills', label: 'Hard Skills', count: missingHardSkills.length },
-    { id: 'action_verbs', label: 'Action Verbs', count: missingActionVerbs.length },
-    { id: 'matched', label: 'Proven Match', count: matchedItems.length },
-  ];
-
-  const getFilteredItems = (): KeywordResult[] => {
-    switch (activeTab) {
-      case 'high_priority':
-        return highPriorityGaps;
-      case 'skills_only':
-        return skillsOnlyItems;
-      case 'hard_skills':
-        return missingHardSkills;
-      case 'action_verbs':
-        return missingActionVerbs;
-      case 'matched':
-        return matchedItems;
-      case 'all_gaps':
-      default:
-        return gaps;
+  const counts = useMemo(() => {
+    let missing = 0;
+    let skillsOnly = 0;
+    let proven = 0;
+    for (const r of results) {
+      if (r.status === 'missing') missing += 1;
+      else if (r.status === 'skills_only') skillsOnly += 1;
+      else proven += 1;
     }
-  };
-
-  const filteredItems = getFilteredItems();
-
-  const renderChip = (item: KeywordResult) => {
-    const isMissing = item.status === 'missing';
-    const isSkillsOnly = item.status === 'skills_only';
-
-    const chipStyle = isMissing
-      ? 'border-[#FECDD3] bg-[#FFF1F2] text-[#BE123C] hover:border-[#E11D48] cursor-pointer'
-      : isSkillsOnly
-        ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#B45309]'
-        : 'border-[#A7F3D0] bg-[#ECFDF5] text-[#047857]';
-
-    return (
-      <button
-        key={`${item.category}-${item.term}`}
-        type="button"
-        disabled={!isMissing || !onSelectMissingTerm}
-        onClick={() => {
-          if (isMissing && onSelectMissingTerm) {
-            onSelectMissingTerm(item);
-          }
-        }}
-        title={
-          isMissing
-            ? `Missing in resume (JD count: ${item.jdCount}). Click for bullet templates.`
-            : isSkillsOnly
-              ? `Found in Skills section only (JD count: ${item.jdCount}).`
-              : `Matched in Experience/Projects (JD count: ${item.jdCount}).`
-        }
-        className={`inline-flex items-center gap-1.5 rounded-lg border px-3 py-1.5 text-xs font-medium transition disabled:cursor-default ${chipStyle}`}
-      >
-        {isMissing ? (
-          <Plus className="h-3.5 w-3.5 shrink-0" />
-        ) : isSkillsOnly ? (
-          <AlertCircle className="h-3.5 w-3.5 shrink-0" />
-        ) : (
-          <Check className="h-3.5 w-3.5 shrink-0" />
-        )}
-
-        <span className="font-mono font-semibold">{item.term}</span>
-
-        <span className="rounded bg-white/80 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#0F172A]">
-          ×{item.jdCount}
-        </span>
-
-        {item.priorityJdCount > 0 && (
-          <span className="rounded bg-[#2563EB]/10 px-1.5 py-0.5 font-mono text-[10px] font-semibold text-[#2563EB]">
-            Req
-          </span>
-        )}
-      </button>
-    );
-  };
-
-  const displayHardSkills = filteredItems.filter((i) => i.category === 'hard_skill');
-  const displayDomainTerms = filteredItems.filter((i) => i.category === 'domain_term');
-  const displayVerbs = filteredItems.filter((i) => i.category === 'action_verb');
+    return { all: results.length, missing, skillsOnly, proven };
+  }, [results]);
 
   return (
-    <div className="rounded-xl border border-[#E2E8F0] bg-white p-5 shadow-xs">
-      <div className="mb-4 flex flex-wrap items-center justify-between gap-2">
+    <div className="space-y-5 p-6">
+      {/* Header & Filter Controls */}
+      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#263345] pb-4">
         <div>
-          <h3 className="text-sm font-semibold text-[#0F172A]">Keyword &amp; Gap Matrix</h3>
-          <p className="text-xs text-[#475569]">
-            <span className="font-mono font-semibold text-[#2563EB]">Req</span> marks terms found in JD Requirements / Qualifications.
+          <h2 className="font-editorial text-2xl font-normal text-[#F3F4F6]">
+            Keyword evidence audit
+          </h2>
+          <p className="mt-1 text-xs text-[#94A3B8]">
+            Click any missing term to inspect ready-to-adapt experience bullet templates.
           </p>
         </div>
 
-        {gaps.length > 0 && (
-          <span className="inline-flex items-center gap-1 text-xs text-[#475569]">
-            <Sparkles className="h-3.5 w-3.5 text-[#2563EB]" />
-            Click any rose gap chip for bullet templates
-          </span>
-        )}
+        <div className="flex flex-wrap items-center gap-2.5">
+          {/* Search Input */}
+          <div className="relative">
+            <Search className="pointer-events-none absolute top-2.5 left-2.5 h-3.5 w-3.5 text-[#94A3B8]" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Filter keywords..."
+              aria-label="Filter keywords"
+              className="border border-[#263345] bg-[#0B1117] py-1.5 pr-3 pl-8 text-xs text-[#F3F4F6] placeholder-[#475569] focus:border-[#E2A84B] focus:outline-none"
+            />
+          </div>
+
+          {/* Status Filter Tabs */}
+          <div className="flex border border-[#263345] bg-[#0F1722] p-0.5 text-xs">
+            {(
+              [
+                { id: 'all', label: `All (${counts.all})` },
+                { id: 'missing', label: `Missing (${counts.missing})` },
+                { id: 'skills_only', label: `Skills only (${counts.skillsOnly})` },
+                { id: 'proven', label: `Proven (${counts.proven})` },
+              ] as const
+            ).map((tab) => {
+              const active = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setFilter(tab.id)}
+                  className={`px-2.5 py-1 transition-colors duration-[var(--duration-fast)] ${
+                    active
+                      ? 'bg-[#E2A84B] font-semibold text-[#0B1117]'
+                      : 'text-[#94A3B8] hover:text-[#F3F4F6]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              );
+            })}
+          </div>
+        </div>
       </div>
 
-      {/* Filter Tabs */}
-      <div className="mb-5 flex flex-wrap gap-1.5 border-b border-[#F1F5F9] pb-3.5">
-        {tabs.map((tab) => {
-          const active = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                active
-                  ? 'bg-[#2563EB] text-white'
-                  : 'bg-[#F8FAFC] text-[#475569] hover:bg-[#F1F5F9] hover:text-[#0F172A]'
-              }`}
-            >
-              <span>{tab.label}</span>
-              <span
-                className={`rounded-full px-1.5 py-0.2 font-mono text-[10px] ${
-                  active ? 'bg-white/20 text-white' : 'bg-white text-[#0F172A]'
-                }`}
-              >
-                {tab.count}
-              </span>
-            </button>
-          );
-        })}
-      </div>
-
-      {filteredItems.length === 0 ? (
-        <div className="rounded-lg border border-dashed border-[#CBD5E1] bg-[#F8FAFC] p-6 text-center text-xs text-[#475569]">
-          No items in this filter view for the current resume and job description.
+      {/* Keyword Cards Grid */}
+      {filtered.length === 0 ? (
+        <div className="border border-[#263345] bg-[#0F1722] p-6 text-center text-xs text-[#94A3B8]">
+          No keywords match your current filter.
         </div>
       ) : (
-        <div className="space-y-5">
-          {displayHardSkills.length > 0 && (
-            <div>
-              <h4 className="mb-2 text-xs font-semibold tracking-wide text-[#475569] uppercase">
-                Hard &amp; Technical Skills ({displayHardSkills.length})
-              </h4>
-              <div className="flex flex-wrap gap-2">{displayHardSkills.map(renderChip)}</div>
-            </div>
-          )}
+        <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2 lg:grid-cols-3">
+          {filtered.map((item) => {
+            const isMissing = item.status === 'missing';
+            const isSkillsOnly = item.status === 'skills_only';
 
-          {displayDomainTerms.length > 0 && (
-            <div>
-              <h4 className="mb-2 text-xs font-semibold tracking-wide text-[#475569] uppercase">
-                Domain &amp; Role Concepts ({displayDomainTerms.length})
-              </h4>
-              <div className="flex flex-wrap gap-2">{displayDomainTerms.map(renderChip)}</div>
-            </div>
-          )}
+            if (isMissing) {
+              return (
+                <button
+                  key={item.term}
+                  type="button"
+                  onClick={() => onSelectMissingTerm(item)}
+                  className="group flex items-center justify-between gap-3 border border-[#FB7185]/35 bg-[#0F1722] p-3 text-left transition-[transform,border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:bg-[#1A2533] active:scale-[0.985]"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <XCircle className="h-3.5 w-3.5 shrink-0 text-[#FB7185]" />
+                      <span className="truncate text-xs font-semibold text-[#F3F4F6]">
+                        {item.term}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-[#94A3B8]">
+                      Missing • Click for bullet ideas
+                    </div>
+                  </div>
 
-          {displayVerbs.length > 0 && (
-            <div>
-              <h4 className="mb-2 text-xs font-semibold tracking-wide text-[#475569] uppercase">
-                Action Verbs ({displayVerbs.length})
-              </h4>
-              <div className="flex flex-wrap gap-2">{displayVerbs.map(renderChip)}</div>
-            </div>
-          )}
+                  <span className="inline-flex shrink-0 items-center gap-1 border border-[#E2A84B]/40 bg-[#E2A84B]/10 px-2 py-1 text-[11px] font-semibold text-[#E2A84B] transition-colors group-hover:bg-[#E2A84B] group-hover:text-[#0B1117]">
+                    <Plus className="h-3 w-3" />
+                    <span>Draft</span>
+                  </span>
+                </button>
+              );
+            }
+
+            if (isSkillsOnly) {
+              return (
+                <div
+                  key={item.term}
+                  className="flex items-center justify-between gap-3 border border-[#FBBF24]/30 bg-[#0F1722] p-3 text-xs"
+                >
+                  <div className="min-w-0">
+                    <div className="flex items-center gap-1.5">
+                      <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-[#FBBF24]" />
+                      <span className="truncate font-semibold text-[#F3F4F6]">
+                        {item.term}
+                      </span>
+                    </div>
+                    <div className="mt-1 text-[11px] text-[#FBBF24]">
+                      Found in skills section only
+                    </div>
+                  </div>
+                </div>
+              );
+            }
+
+            return (
+              <div
+                key={item.term}
+                className="flex items-center justify-between gap-3 border border-[#34D399]/30 bg-[#0F1722] p-3 text-xs"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-1.5">
+                    <Check className="h-3.5 w-3.5 shrink-0 text-[#34D399]" />
+                    <span className="truncate font-semibold text-[#F3F4F6]">
+                      {item.term}
+                    </span>
+                  </div>
+                  <div className="mt-1 text-[11px] text-[#34D399]">
+                    Proven in experience bullets
+                  </div>
+                </div>
+              </div>
+            );
+          })}
         </div>
       )}
     </div>

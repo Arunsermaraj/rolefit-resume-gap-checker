@@ -1,7 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
-import { X, Copy, Check, Sparkles, ArrowRight } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { X, Copy, Check, Sparkles } from 'lucide-react';
 import bulletTemplates from '@/data/bulletTemplates.json';
 import type { KeywordResult } from '@/lib/nlpEngine';
 
@@ -12,26 +12,19 @@ interface BulletHelperModalProps {
 
 type TemplatePack = keyof typeof bulletTemplates;
 
-function detectPack(term: KeywordResult): TemplatePack {
-  const lower = term.term.toLowerCase();
+function resolvePack(item: KeywordResult): TemplatePack {
+  const lower = item.term.toLowerCase();
   if (
-    term.domain === 'cybersecurity' ||
-    [
-      'incident response',
-      'threat modeling',
-      'vulnerability management',
-      'appsec',
-      'cloud security',
-      'iam',
-      'waf',
-      'ids/ips',
-    ].some((k) => lower.includes(k))
+    item.domain === 'cybersecurity' ||
+    ['security', 'iam', 'waf', 'threat', 'vulnerability', 'incident'].some((k) =>
+      lower.includes(k)
+    )
   ) {
     return 'cybersecurity';
   }
   if (
-    term.domain === 'data_and_ai' ||
-    ['etl', 'sql', 'postgresql', 'redis', 'data modeling', 'pipeline'].some((k) =>
+    item.domain === 'data_and_ai' ||
+    ['sql', 'etl', 'data', 'pipeline', 'postgres', 'redis'].some((k) =>
       lower.includes(k)
     )
   ) {
@@ -40,226 +33,121 @@ function detectPack(term: KeywordResult): TemplatePack {
   return 'default';
 }
 
-export function BulletHelperModal({ selectedTerm, onClose }: BulletHelperModalProps) {
-  const [pack, setPack] = useState<TemplatePack>('default');
-  const [selectedIndex, setSelectedIndex] = useState(0);
-  const [metricValue, setMetricValue] = useState('25');
-  const [countValue, setCountValue] = useState('3');
-  const [processLabel, setProcessLabel] = useState('core production workflows');
-  const [customBullet, setCustomBullet] = useState('');
-  const [copied, setCopied] = useState(false);
+export function BulletHelperModal({
+  selectedTerm,
+  onClose,
+}: BulletHelperModalProps) {
+  const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
 
   useEffect(() => {
+    setCopiedIndex(null);
     if (!selectedTerm) return;
-    const detected = detectPack(selectedTerm);
-    setPack(detected);
-    setSelectedIndex(0);
-    setMetricValue('25');
-    setCountValue('3');
-    setProcessLabel('core production workflows');
-    setCopied(false);
-  }, [selectedTerm]);
-
-  const templates = useMemo(() => {
-    return bulletTemplates[pack] || bulletTemplates.default;
-  }, [pack]);
-
-  const generatedBullet = useMemo(() => {
-    if (!selectedTerm) return '';
-    const rawTemplate = templates[selectedIndex] || templates[0] || '';
-    return rawTemplate
-      .replace(/\{SKILL\}/g, selectedTerm.term)
-      .replace(/\{PROCESS\}/g, processLabel.trim() || 'core production workflows')
-      .replace(/\{N\}/g, countValue.trim() || '3')
-      .replace(/\{X\}/g, metricValue.trim() || '25');
-  }, [selectedTerm, templates, selectedIndex, processLabel, countValue, metricValue]);
-
-  useEffect(() => {
-    setCustomBullet(generatedBullet);
-  }, [generatedBullet]);
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [selectedTerm, onClose]);
 
   if (!selectedTerm) return null;
 
-  const handleCopy = async () => {
+  const pack = resolvePack(selectedTerm);
+  const rawList = bulletTemplates[pack] || bulletTemplates.default;
+  const examples = rawList.map((tpl) =>
+    tpl
+      .replace(/\{SKILL\}/g, selectedTerm.term)
+      .replace(/\{PROCESS\}/g, 'core production systems')
+      .replace(/\{N\}/g, '3')
+      .replace(/\{X\}/g, '28')
+  );
+
+  const handleCopy = async (text: string, idx: number) => {
     try {
-      await navigator.clipboard.writeText(customBullet);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1800);
+      await navigator.clipboard.writeText(text);
+      setCopiedIndex(idx);
+      window.setTimeout(() => setCopiedIndex(null), 1600);
     } catch {
-      setCopied(false);
+      setCopiedIndex(null);
     }
   };
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/75 p-4 backdrop-blur-xs"
+      role="dialog"
+      aria-modal="true"
+      aria-labelledby="bullet-modal-title"
       onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1117]/80 p-4 backdrop-blur-xs"
     >
       <div
-        className="animate-fade-up w-full max-w-xl rounded-2xl border border-[#1E293B] bg-[#111827] p-6 text-slate-100 shadow-2xl"
         onClick={(e) => e.stopPropagation()}
+        className="animate-atelier-in w-full max-w-lg border border-[#263345] bg-[#131C26] p-6 shadow-2xl"
       >
-        {/* Header */}
-        <div className="mb-4 flex items-start justify-between gap-3 border-b border-[#1E293B] pb-4">
+        <div className="flex items-start justify-between gap-3 border-b border-[#263345] pb-3.5">
           <div>
-            <div className="inline-flex items-center gap-1.5 rounded-full bg-cyan-500/15 px-2.5 py-0.5 text-xs font-semibold text-cyan-300">
+            <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#E2A84B]">
               <Sparkles className="h-3.5 w-3.5" />
-              Resume Bullet Point Helper
+              <span>Evidence bullet starter</span>
             </div>
-            <h3 className="mt-1.5 text-base font-semibold text-white">
-              Add Evidence for{' '}
-              <span className="rounded bg-rose-500/15 px-2 py-0.5 font-mono text-sm text-rose-300">
-                {selectedTerm.term}
-              </span>
+            <h3
+              id="bullet-modal-title"
+              className="font-editorial mt-1 text-2xl font-normal text-[#F3F4F6]"
+            >
+              Demonstrate “{selectedTerm.term}”
             </h3>
-            <p className="mt-1 text-xs text-slate-400">
-              Mentioned <strong className="font-mono text-slate-200">{selectedTerm.jdCount}×</strong> in
-              the JD
-              {selectedTerm.priorityJdCount > 0 ? ' (inside Requirements/Qualifications)' : ''}.
-            </p>
           </div>
 
           <button
             type="button"
             onClick={onClose}
             aria-label="Close modal"
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-[#1E293B] hover:text-white"
+            className="p-1 text-[#94A3B8] transition-colors hover:text-[#F3F4F6]"
           >
             <X className="h-4 w-4" />
           </button>
         </div>
 
-        {/* Role Domain Pack Selector */}
-        <div className="mb-4">
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
-            Role Template Domain
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {(
-              [
-                { id: 'default', label: 'Software & Platform' },
-                { id: 'cybersecurity', label: 'Cyber Security' },
-                { id: 'data', label: 'Data & Pipelines' },
-              ] as const
-            ).map((item) => (
+        <p className="mt-3 text-xs leading-relaxed text-[#94A3B8]">
+          Copy one of these outcome-driven bullet structures and replace the
+          metrics with your own project results:
+        </p>
+
+        <div className="mt-4 space-y-2.5">
+          {examples.map((bullet, idx) => (
+            <div
+              key={idx}
+              className="flex items-start justify-between gap-3 border border-[#263345] bg-[#0F1722] p-3.5 text-xs"
+            >
+              <p className="leading-relaxed text-[#F3F4F6]">• {bullet}</p>
+
               <button
-                key={item.id}
                 type="button"
-                onClick={() => {
-                  setPack(item.id);
-                  setSelectedIndex(0);
-                }}
-                className={`rounded-lg px-3 py-1.5 text-xs font-medium transition ${
-                  pack === item.id
-                    ? 'bg-cyan-400 font-semibold text-slate-950'
-                    : 'bg-[#0E1424] text-slate-400 hover:bg-[#1E293B] hover:text-slate-200'
-                }`}
+                onClick={() => void handleCopy(bullet, idx)}
+                className="inline-flex shrink-0 items-center gap-1 border border-[#263345] bg-[#1A2533] px-2.5 py-1 text-[11px] font-medium text-[#F3F4F6] transition-[transform,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] active:scale-[0.985]"
               >
-                {item.label}
+                {copiedIndex === idx ? (
+                  <>
+                    <Check className="h-3 w-3 text-[#34D399]" />
+                    <span className="text-[#34D399]">Copied</span>
+                  </>
+                ) : (
+                  <>
+                    <Copy className="h-3 w-3 text-[#E2A84B]" />
+                    <span>Copy</span>
+                  </>
+                )}
               </button>
-            ))}
-          </div>
+            </div>
+          ))}
         </div>
 
-        {/* Template Variant Pills */}
-        <div className="mb-4">
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
-            Bullet Structure
-          </label>
-          <div className="flex flex-wrap gap-2">
-            {templates.map((_, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => setSelectedIndex(idx)}
-                className={`rounded-lg px-3 py-1 text-xs font-medium transition ${
-                  selectedIndex === idx
-                    ? 'border border-cyan-500/50 bg-cyan-500/15 text-cyan-300'
-                    : 'border border-[#1E293B] bg-[#0E1424] text-slate-400 hover:text-slate-200'
-                }`}
-              >
-                Option {idx + 1}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        {/* Editable Inputs */}
-        <div className="mb-4 grid grid-cols-1 gap-3 sm:grid-cols-3">
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-slate-400">
-              Impact Metric (%)
-            </label>
-            <input
-              type="text"
-              value={metricValue}
-              onChange={(e) => setMetricValue(e.target.value)}
-              className="w-full rounded-lg border border-[#1E293B] bg-[#0B101D] px-2.5 py-1.5 font-mono text-xs text-white focus:border-cyan-400 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-slate-400">
-              Scope Count (N)
-            </label>
-            <input
-              type="text"
-              value={countValue}
-              onChange={(e) => setCountValue(e.target.value)}
-              className="w-full rounded-lg border border-[#1E293B] bg-[#0B101D] px-2.5 py-1.5 font-mono text-xs text-white focus:border-cyan-400 focus:outline-none"
-            />
-          </div>
-          <div>
-            <label className="mb-1 block text-[11px] font-medium text-slate-400">
-              System / Process
-            </label>
-            <input
-              type="text"
-              value={processLabel}
-              onChange={(e) => setProcessLabel(e.target.value)}
-              className="w-full rounded-lg border border-[#1E293B] bg-[#0B101D] px-2.5 py-1.5 text-xs text-white focus:border-cyan-400 focus:outline-none"
-            />
-          </div>
-        </div>
-
-        {/* Editable Bullet Output */}
-        <div className="mb-5">
-          <label className="mb-1.5 block text-xs font-medium text-slate-300">
-            Tailored Bullet Preview (Edit freely before copying)
-          </label>
-          <textarea
-            value={customBullet}
-            onChange={(e) => setCustomBullet(e.target.value)}
-            rows={3}
-            className="w-full rounded-xl border border-[#1E293B] bg-[#0B101D] p-3 text-xs leading-relaxed text-slate-100 focus:border-cyan-400 focus:outline-none"
-          />
-        </div>
-
-        {/* Actions */}
-        <div className="flex items-center justify-end gap-2.5 border-t border-[#1E293B] pt-4">
+        <div className="mt-5 flex justify-end border-t border-[#263345] pt-3.5">
           <button
             type="button"
             onClick={onClose}
-            className="rounded-xl border border-[#1E293B] bg-[#0E1424] px-4 py-2 text-xs font-medium text-slate-300 transition hover:bg-[#1E293B]"
+            className="bg-[#E2A84B] px-4 py-1.5 text-xs font-semibold text-[#0B1117] transition-[transform,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:bg-[#F0B95E] active:scale-[0.985]"
           >
-            Close
-          </button>
-          <button
-            type="button"
-            onClick={() => void handleCopy()}
-            className="inline-flex items-center gap-1.5 rounded-xl bg-gradient-to-r from-cyan-400 to-sky-500 px-4 py-2 text-xs font-bold text-slate-950 transition hover:brightness-110"
-          >
-            {copied ? (
-              <>
-                <Check className="h-4 w-4" />
-                Copied Bullet
-              </>
-            ) : (
-              <>
-                <Copy className="h-4 w-4" />
-                Copy Bullet
-                <ArrowRight className="h-3.5 w-3.5" />
-              </>
-            )}
+            Done
           </button>
         </div>
       </div>
