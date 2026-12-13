@@ -10,6 +10,7 @@ import {
   RefreshCw,
   LayoutTemplate,
   FileDown,
+  ListPlus,
 } from 'lucide-react';
 import bulletTemplates from '@/data/bulletTemplates.json';
 import { analyzeGap, type KeywordResult } from '@/lib/nlpEngine';
@@ -74,6 +75,7 @@ const KNOWN_SECTION_HEADINGS = [
   'ADDITIONAL INFORMATION',
   'PROFESSIONAL SUMMARY',
   'PROJECTS & RESEARCH',
+  'EXPERIENCE & PROJECTS',
   'TECHNICAL SKILLS',
   'WORK EXPERIENCE',
   'CERTIFICATIONS',
@@ -133,8 +135,135 @@ function normalizeSectionHeading(line: string): string | null {
   const cleaned = line.replace(/[:#*-]/g, '').trim().toUpperCase();
   if (!cleaned || cleaned.length > 42) return null;
   if (KNOWN_SECTION_HEADINGS.includes(cleaned)) return cleaned;
-  if (cleaned.startsWith('ADDED FOR TARGET ROLE')) return 'ROLE-TAILORED HIGHLIGHTS';
   return null;
+}
+
+/**
+ * Places an added evidence bullet into its proper section on the resume
+ * (Experience first, then Projects, or a dedicated Experience & Projects section
+ * placed before Education/Skills) and optionally appends hard skills to Skills.
+ */
+function insertBulletIntoProperSection(
+  currentText: string,
+  term: string,
+  bullet: string
+): string {
+  const cleanBullet = bullet.trim().replace(/^[•\-*]\s*/, '');
+  if (currentText.toLowerCase().includes(cleanBullet.toLowerCase())) {
+    return currentText;
+  }
+
+  const bulletLine = `• ${cleanBullet}`;
+  const lines = currentText.split(/\r?\n/);
+
+  const headingIndices: { idx: number; heading: string }[] = [];
+  lines.forEach((line, idx) => {
+    const normalized = normalizeSectionHeading(line);
+    if (normalized) {
+      headingIndices.push({ idx, heading: normalized });
+    }
+  });
+
+  // Priority 1: Experience section; Priority 2: Projects section
+  const targetSection =
+    headingIndices.find((h) =>
+      [
+        'PROFESSIONAL EXPERIENCE',
+        'WORK EXPERIENCE',
+        'EXPERIENCE',
+        'INTERNSHIPS',
+        'EXPERIENCE & PROJECTS',
+      ].includes(h.heading)
+    ) ||
+    headingIndices.find((h) =>
+      [
+        'PROJECTS & RESEARCH',
+        'PROJECTS',
+        'LABORATORY & PRACTICAL WORK',
+      ].includes(h.heading)
+    );
+
+  let updatedLines: string[];
+
+  if (targetSection) {
+    const currentPos = headingIndices.indexOf(targetSection);
+    const nextHeading = headingIndices[currentPos + 1];
+    let insertAt = nextHeading ? nextHeading.idx : lines.length;
+
+    // Walk backward past trailing blank lines before the next heading
+    while (insertAt > targetSection.idx + 1 && lines[insertAt - 1].trim() === '') {
+      insertAt -= 1;
+    }
+
+    updatedLines = [
+      ...lines.slice(0, insertAt),
+      bulletLine,
+      ...lines.slice(insertAt),
+    ];
+  } else {
+    // Insert a proper EXPERIENCE & PROJECTS section before EDUCATION or SKILLS if present
+    const anchorHeading = headingIndices.find((h) =>
+      ['EDUCATION', 'TECHNICAL SKILLS', 'SKILLS', 'CERTIFICATIONS'].includes(h.heading)
+    );
+
+    if (anchorHeading) {
+      let insertAt = anchorHeading.idx;
+      while (insertAt > 0 && lines[insertAt - 1].trim() === '') {
+        insertAt -= 1;
+      }
+      updatedLines = [
+        ...lines.slice(0, insertAt),
+        '',
+        'EXPERIENCE & PROJECTS',
+        bulletLine,
+        '',
+        ...lines.slice(insertAt),
+      ];
+    } else {
+      updatedLines = [...lines, '', 'EXPERIENCE & PROJECTS', bulletLine];
+    }
+  }
+
+  let nextText = updatedLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
+
+  // Also add the keyword into Technical Skills / Skills if a Skills section exists and lacks it
+  const skillRegex = new RegExp(
+    `\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`,
+    'i'
+  );
+  const finalLines = nextText.split(/\r?\n/);
+  const updatedHeadings: { idx: number; heading: string }[] = [];
+  finalLines.forEach((line, idx) => {
+    const normalized = normalizeSectionHeading(line);
+    if (normalized) {
+      updatedHeadings.push({ idx, heading: normalized });
+    }
+  });
+
+  const skillsSection = updatedHeadings.find((h) =>
+    ['TECHNICAL SKILLS', 'SKILLS'].includes(h.heading)
+  );
+  if (skillsSection) {
+    const sPos = updatedHeadings.indexOf(skillsSection);
+    const nextSec = updatedHeadings[sPos + 1];
+    let lastSkillLineIdx = nextSec ? nextSec.idx - 1 : finalLines.length - 1;
+    while (
+      lastSkillLineIdx > skillsSection.idx &&
+      finalLines[lastSkillLineIdx].trim() === ''
+    ) {
+      lastSkillLineIdx -= 1;
+    }
+
+    const skillsBlock = finalLines
+      .slice(skillsSection.idx + 1, lastSkillLineIdx + 1)
+      .join(' ');
+    if (lastSkillLineIdx > skillsSection.idx && !skillRegex.test(skillsBlock)) {
+      finalLines[lastSkillLineIdx] = `${finalLines[lastSkillLineIdx].trimEnd()}, ${term}`;
+      nextText = finalLines.join('\n');
+    }
+  }
+
+  return nextText;
 }
 
 function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): string[] {
@@ -189,7 +318,7 @@ function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): s
         '\n$1'
       )
       .replace(
-        /\.\s+(Architected|Benchmarked|Built|Implemented|Led|Executed|Designed|Streamlined|Coordinated|Provided|Developed)\b/g,
+        /\.\s+(Architected|Benchmarked|Built|Implemented|Led|Executed|Designed|Streamlined|Coordinated|Provided|Developed|Engineered|Partnered)\b/g,
         '.\n• $1'
       );
     return proj
@@ -296,6 +425,93 @@ function escapeHtml(value: string): string {
     .replace(/"/g, '&quot;');
 }
 
+function escapeLatex(value: string): string {
+  return value
+    .replace(/\\/g, '\\textbackslash{}')
+    .replace(/&/g, '\\&')
+    .replace(/%/g, '\\%')
+    .replace(/\$/g, '\\$')
+    .replace(/#/g, '\\#')
+    .replace(/_/g, '\\_')
+    .replace(/\{/g, '\\{')
+    .replace(/\}/g, '\\}')
+    .replace(/~/g, '\\textasciitilde{}')
+    .replace(/\^/g, '\\textasciicircum{}');
+}
+
+function buildLatexSource(structured: ParsedResumeStructure): string {
+  const contactLine = structured.contactItems
+    .map((item) => escapeLatex(item))
+    .join(' $\\cdot$ ');
+
+  const sectionBlocks = structured.sections
+    .map((sec) => {
+      if (sec.title.includes('SKILL')) {
+        const skillsList = sec.items.map((s) => escapeLatex(s)).join(', ');
+        return `\\section*{${escapeLatex(sec.title)}}\n${skillsList}\n`;
+      }
+
+      const bodyLines: string[] = [];
+      let inItemize = false;
+
+      for (const rawLine of sec.items) {
+        const trimmed = rawLine.trim();
+        if (/^[•\-*]\s+/.test(trimmed)) {
+          if (!inItemize) {
+            bodyLines.push('\\begin{itemize}[leftmargin=1.2em, itemsep=2pt, topsep=2pt]');
+            inItemize = true;
+          }
+          const content = trimmed.replace(/^[•\-*]\s+/, '');
+          bodyLines.push(`  \\item ${escapeLatex(content)}`);
+        } else {
+          if (inItemize) {
+            bodyLines.push('\\end{itemize}');
+            inItemize = false;
+          }
+          if (isProjectOrRoleHeader(trimmed)) {
+            bodyLines.push(`\\textbf{${escapeLatex(trimmed)}} \\\\`);
+          } else {
+            bodyLines.push(`${escapeLatex(trimmed)} \\\\`);
+          }
+        }
+      }
+
+      if (inItemize) {
+        bodyLines.push('\\end{itemize}');
+      }
+
+      return `\\section*{${escapeLatex(sec.title)}}\n${bodyLines.join('\n')}\n`;
+    })
+    .join('\n');
+
+  return `% Generated by RoleFit — Executive Resume Alignment & Typesetting Studio
+\\documentclass[10pt,a4paper]{article}
+\\usepackage[margin=0.55in]{geometry}
+\\usepackage[T1]{fontenc}
+\\usepackage[utf8]{inputenc}
+\\usepackage{lmodern}
+\\usepackage{enumitem}
+\\usepackage{titlesec}
+\\usepackage[hidelinks]{hyperref}
+
+\\pagestyle{empty}
+\\setlength{\\parindent}{0pt}
+\\titleformat{\\section}{\\large\\bfseries\\uppercase}{}{0em}{}[\\titlerule]
+\\titlespacing*{\\section}{0pt}{8pt}{4pt}
+
+\\begin{document}
+
+\\begin{center}
+  {\\LARGE \\textbf{${escapeLatex(structured.name)}}} \\\\[3pt]
+  {\\small \\textbf{${escapeLatex(structured.headline)}}} \\\\[3pt]
+  {\\footnotesize ${contactLine}}
+\\end{center}
+
+${sectionBlocks}
+\\end{document}
+`;
+}
+
 function isProjectOrRoleHeader(line: string): boolean {
   return (
     /^(ReaperSeal FraudNet|RoleFit|EPICS Project|VIT Bhopal University)/i.test(line) ||
@@ -359,7 +575,8 @@ export function TailoredResumeBuilder({
     useState<ResumeTemplateId>('executive_classic');
   const [draftText, setDraftText] = useState('');
   const [copiedDraft, setCopiedDraft] = useState(false);
-  const [recentlyAddedTerm, setRecentlyAddedTerm] = useState<string | null>(null);
+  const [addedTerms, setAddedTerms] = useState<string[]>([]);
+  const [highlightedBullets, setHighlightedBullets] = useState<string[]>([]);
   const [updatedScore, setUpdatedScore] = useState<number>(initialScore);
   const [remainingMissing, setRemainingMissing] = useState<number>(
     results.filter((r) => r.status === 'missing').length
@@ -399,7 +616,8 @@ export function TailoredResumeBuilder({
     setUpdatedScore(initialScore);
     setRemainingMissing(results.filter((r) => r.status === 'missing').length);
     setCopiedDraft(false);
-    setRecentlyAddedTerm(null);
+    setAddedTerms([]);
+    setHighlightedBullets([]);
   }, [resumeText, jdText, initialScore, results]);
 
   const activeTemplate =
@@ -411,13 +629,7 @@ export function TailoredResumeBuilder({
     [draftText, targetRole]
   );
 
-  const handleDownloadResumePdf = () => {
-    const printWindow = window.open('', '_blank', 'width=850,height=1100');
-    if (!printWindow) {
-      window.print();
-      return;
-    }
-
+  const buildFormattedDocumentHtml = () => {
     const isExecClassic = selectedTemplate === 'executive_classic';
     const isAtelierGold = selectedTemplate === 'atelier_gold';
     const isSplit = selectedTemplate === 'editorial_split';
@@ -522,42 +734,56 @@ export function TailoredResumeBuilder({
         </div>
       `;
 
-    printWindow.document.write(`
-      <!DOCTYPE html>
-      <html>
-        <head>
-          <title>${escapeHtml(structured.name)} — Resume</title>
-          <style>
-            @page {
-              size: A4 portrait;
-              margin: 0;
-            }
-            * {
-              box-sizing: border-box;
-              -webkit-print-color-adjust: exact;
-              print-color-adjust: exact;
-            }
-            html, body {
-              margin: 0;
-              padding: 0;
-              background: #FDFCF9;
-              font-family: 'Segoe UI', Inter, Arial, sans-serif;
-              color: #0F172A;
-            }
-          </style>
-        </head>
-        <body>
-          ${pageHtml}
-          <script>
-            window.onload = function () {
-              setTimeout(function () {
-                window.print();
-              }, 150);
-            };
-          </script>
-        </body>
-      </html>
-    `);
+    return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${escapeHtml(structured.name)} — Resume</title>
+    <style>
+      @page {
+        size: A4 portrait;
+        margin: 0;
+      }
+      * {
+        box-sizing: border-box;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
+      }
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #FDFCF9;
+        font-family: 'Segoe UI', Inter, Arial, sans-serif;
+        color: #0F172A;
+      }
+    </style>
+  </head>
+  <body>
+    ${pageHtml}
+  </body>
+</html>`;
+  };
+
+  const handleDownloadResumePdf = () => {
+    const printWindow = window.open('', '_blank', 'width=850,height=1100');
+    if (!printWindow) {
+      window.print();
+      return;
+    }
+
+    const htmlWithAutoPrint = buildFormattedDocumentHtml().replace(
+      '</body>',
+      `<script>
+        window.onload = function () {
+          setTimeout(function () {
+            window.print();
+          }, 150);
+        };
+      </script>
+      </body>`
+    );
+
+    printWindow.document.write(htmlWithAutoPrint);
     printWindow.document.close();
   };
 
@@ -568,35 +794,69 @@ export function TailoredResumeBuilder({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [structured, selectedTemplate]);
 
+  const scrollPreviewToNewBullet = () => {
+    window.requestAnimationFrame(() => {
+      const container = previewScrollRef.current;
+      if (!container) return;
+      const target = container.querySelector('[data-newly-added="true"]');
+      if (target instanceof HTMLElement) {
+        target.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+      }
+    });
+  };
+
   const handleAddMissingSkill = (term: string, bullet: string) => {
+    if (addedTerms.includes(term)) return;
+
     setDraftText((prev) => {
-      const sectionHeader = '\n\nADDED FOR TARGET ROLE';
-      const line = `• [${term}] ${bullet}`;
-      const next = prev.includes(sectionHeader)
-        ? `${prev.trimEnd()}\n${line}`
-        : `${prev.trimEnd()}${sectionHeader}\n${line}`;
+      const next = insertBulletIntoProperSection(prev, term, bullet);
       recalculateDraftFit(next);
       return next;
     });
-    setRecentlyAddedTerm(term);
 
-    window.requestAnimationFrame(() => {
-      const sheet = previewScrollRef.current;
-      if (sheet) {
-        sheet.scrollTo({ top: sheet.scrollHeight, behavior: 'smooth' });
-      }
-    });
+    setAddedTerms((prev) => (prev.includes(term) ? prev : [...prev, term]));
+    const normalizedBullet = bullet.trim().replace(/^[•\-*]\s*/, '').toLowerCase();
+    setHighlightedBullets([normalizedBullet]);
+    scrollPreviewToNewBullet();
 
     window.setTimeout(() => {
-      setRecentlyAddedTerm((curr) => (curr === term ? null : curr));
-    }, 1250);
+      setHighlightedBullets([]);
+    }, 1800);
+  };
+
+  const handleAddAllMissingSkills = () => {
+    const pending = suggestedBullets.filter((item) => !addedTerms.includes(item.term));
+    if (pending.length === 0) return;
+
+    setDraftText((prev) => {
+      let next = prev;
+      for (const item of pending) {
+        next = insertBulletIntoProperSection(next, item.term, item.bullet);
+      }
+      recalculateDraftFit(next);
+      return next;
+    });
+
+    setAddedTerms((prev) => [
+      ...prev,
+      ...pending.map((p) => p.term).filter((t) => !prev.includes(t)),
+    ]);
+    setHighlightedBullets(
+      pending.map((p) => p.bullet.trim().replace(/^[•\-*]\s*/, '').toLowerCase())
+    );
+    scrollPreviewToNewBullet();
+
+    window.setTimeout(() => {
+      setHighlightedBullets([]);
+    }, 1800);
   };
 
   const handleResetDraft = () => {
     const reset = resumeText.trim();
     setDraftText(reset);
     setCopiedDraft(false);
-    setRecentlyAddedTerm(null);
+    setAddedTerms([]);
+    setHighlightedBullets([]);
     recalculateDraftFit(reset);
   };
 
@@ -610,16 +870,50 @@ export function TailoredResumeBuilder({
     }
   };
 
-  const handleDownloadFile = (extension: 'txt' | 'md') => {
+  const handleDownloadFile = (
+    extension: 'tex' | 'doc' | 'html' | 'md' | 'txt' | 'json'
+  ) => {
     const safeSlug =
       structured.name
         .toLowerCase()
         .replace(/[^a-z0-9]+/g, '-')
         .replace(/^-|-$/g, '') || 'tailored-resume';
 
-    const blob = new Blob([draftText], {
-      type: 'text/plain;charset=utf-8',
-    });
+    let content = draftText;
+    let mimeType = 'text/plain;charset=utf-8';
+
+    if (extension === 'tex') {
+      content = buildLatexSource(structured);
+      mimeType = 'application/x-tex;charset=utf-8';
+    } else if (extension === 'doc') {
+      content = buildFormattedDocumentHtml();
+      mimeType = 'application/msword;charset=utf-8';
+    } else if (extension === 'html') {
+      content = buildFormattedDocumentHtml();
+      mimeType = 'text/html;charset=utf-8';
+    } else if (extension === 'json') {
+      content = JSON.stringify(
+        {
+          name: structured.name,
+          headline: structured.headline,
+          contact: structured.contactItems,
+          template: selectedTemplate,
+          fitScore: updatedScore,
+          sections: structured.sections,
+        },
+        null,
+        2
+      );
+      mimeType = 'application/json;charset=utf-8';
+    } else if (extension === 'md') {
+      const mdSections = structured.sections
+        .map((s) => `## ${s.title}\n${s.items.join('\n')}`)
+        .join('\n\n');
+      content = `# ${structured.name}\n**${structured.headline}**\n${structured.contactItems.join(' | ')}\n\n${mdSections}`;
+      mimeType = 'text/markdown;charset=utf-8';
+    }
+
+    const blob = new Blob([content], { type: mimeType });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
     link.href = url;
@@ -631,14 +925,23 @@ export function TailoredResumeBuilder({
   };
 
   const scoreDelta = updatedScore - initialScore;
+  const allSuggestedAdded =
+    suggestedBullets.length > 0 &&
+    suggestedBullets.every((item) => addedTerms.includes(item.term));
+
+  const isLineHighlighted = (line: string) => {
+    if (highlightedBullets.length === 0) return false;
+    const normalizedLine = line.trim().replace(/^[•\-*]\s*/, '').toLowerCase();
+    return highlightedBullets.some((b) => normalizedLine.includes(b.slice(0, 40)));
+  };
 
   return (
     <section
       aria-labelledby="builder-heading"
-      className="space-y-6 border border-[#263345] bg-[#131C26] p-6"
+      className="space-y-6 border border-[#263345] bg-[#131C26] p-4 sm:p-6"
     >
       {/* Header & Live Score Controls */}
-      <div className="flex flex-wrap items-start justify-between gap-4 border-b border-[#263345] pb-5">
+      <div className="flex flex-col justify-between gap-4 border-b border-[#263345] pb-5 lg:flex-row lg:items-start">
         <div>
           <h2
             id="builder-heading"
@@ -647,11 +950,11 @@ export function TailoredResumeBuilder({
             Typeset and export one-page resume
           </h2>
           <p className="mt-1 max-w-[56ch] text-xs leading-relaxed text-[#94A3B8]">
-            Insert missing requirement bullets, switch between four executive templates, and export an A4 PDF.
+            Insert missing requirement bullets into your experience &amp; projects, switch between four executive templates, and export in PDF, LaTeX, Word, or plain text.
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2.5">
+        <div className="flex flex-wrap items-center gap-2">
           <div className="border border-[#263345] bg-[#0F1722] px-3.5 py-2 text-right">
             <div className="text-[11px] text-[#94A3B8]">Updated role fit</div>
             <div className="flex items-center justify-end gap-2">
@@ -691,23 +994,26 @@ export function TailoredResumeBuilder({
             Download one-page PDF
           </button>
 
-          <button
-            type="button"
-            onClick={() => handleDownloadFile('txt')}
-            className="inline-flex items-center gap-1.5 border border-[#263345] bg-[#0F1722] px-2.5 py-2 text-xs font-medium text-[#94A3B8] transition-[transform,border-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:text-[#F3F4F6] active:scale-[0.985]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            .txt
-          </button>
-
-          <button
-            type="button"
-            onClick={() => handleDownloadFile('md')}
-            className="inline-flex items-center gap-1.5 border border-[#263345] bg-[#0F1722] px-2.5 py-2 text-xs font-medium text-[#94A3B8] transition-[transform,border-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:text-[#F3F4F6] active:scale-[0.985]"
-          >
-            <Download className="h-3.5 w-3.5" />
-            .md
-          </button>
+          {(
+            [
+              { ext: 'tex', label: '.tex (LaTeX)' },
+              { ext: 'doc', label: '.doc' },
+              { ext: 'html', label: '.html' },
+              { ext: 'md', label: '.md' },
+              { ext: 'txt', label: '.txt' },
+              { ext: 'json', label: '.json' },
+            ] as const
+          ).map((fmt) => (
+            <button
+              key={fmt.ext}
+              type="button"
+              onClick={() => handleDownloadFile(fmt.ext)}
+              className="inline-flex items-center gap-1 border border-[#263345] bg-[#0F1722] px-2.5 py-2 text-xs font-medium text-[#94A3B8] transition-[transform,border-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:text-[#F3F4F6] active:scale-[0.985]"
+            >
+              <Download className="h-3 w-3" />
+              {fmt.label}
+            </button>
+          ))}
         </div>
       </div>
 
@@ -763,7 +1069,6 @@ export function TailoredResumeBuilder({
                     : 'border-[#263345] bg-[#0F1722] hover:border-[#E2A84B]/60'
                 }`}
               >
-                {/* Visual Miniature Wireframe of Each Template */}
                 <div className="mb-2.5 overflow-hidden border border-[#263345] bg-[#FDFCF9] text-slate-900">
                   {tpl.id === 'editorial_split' ? (
                     <div className="grid grid-cols-3">
@@ -845,39 +1150,71 @@ export function TailoredResumeBuilder({
       {suggestedBullets.length > 0 && (
         <div className="border border-[#263345] bg-[#0F1722] p-4">
           <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-            <span className="text-xs font-semibold text-[#F3F4F6]">
-              Suggested evidence bullets for missing requirements
-            </span>
-            <span className="text-xs text-[#94A3B8]">
-              Insert a bullet to verify the keyword in experience
-            </span>
+            <div>
+              <span className="text-xs font-semibold text-[#F3F4F6]">
+                Suggested evidence bullets for missing requirements
+              </span>
+              <span className="ml-2 hidden text-xs text-[#94A3B8] sm:inline">
+                • Automatically placed into Experience / Projects &amp; Skills
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={allSuggestedAdded}
+              onClick={handleAddAllMissingSkills}
+              className={`inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold transition-[transform,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] ${
+                allSuggestedAdded
+                  ? 'cursor-default bg-[#34D399] text-[#0B1117]'
+                  : 'bg-[#E2A84B] text-[#0B1117] hover:bg-[#F0B95E] active:scale-[0.985]'
+              }`}
+            >
+              {allSuggestedAdded ? (
+                <>
+                  <Check className="h-3.5 w-3.5" />
+                  <span>All bullets added</span>
+                </>
+              ) : (
+                <>
+                  <ListPlus className="h-3.5 w-3.5" />
+                  <span>Add all bullets</span>
+                </>
+              )}
+            </button>
           </div>
 
           <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2">
             {suggestedBullets.map((item) => {
-              const justAdded = recentlyAddedTerm === item.term;
+              const isAdded = addedTerms.includes(item.term);
               return (
                 <div
                   key={item.term}
                   className="flex items-start justify-between gap-3 border border-[#263345] bg-[#131C26] p-3 text-xs"
                 >
-                  <div className="space-y-1">
-                    <span className="inline-block border border-[#FB7185]/35 bg-[#FB7185]/10 px-2 py-0.5 font-medium text-[#FB7185]">
-                      Missing: {item.term}
+                  <div className="min-w-0 space-y-1">
+                    <span
+                      className={`inline-block border px-2 py-0.5 font-medium ${
+                        isAdded
+                          ? 'border-[#34D399]/35 bg-[#34D399]/10 text-[#34D399]'
+                          : 'border-[#FB7185]/35 bg-[#FB7185]/10 text-[#FB7185]'
+                      }`}
+                    >
+                      {isAdded ? `Verified: ${item.term}` : `Missing: ${item.term}`}
                     </span>
                     <p className="leading-relaxed text-[#94A3B8]">{item.bullet}</p>
                   </div>
 
                   <button
                     type="button"
+                    disabled={isAdded}
                     onClick={() => handleAddMissingSkill(item.term, item.bullet)}
-                    className={`inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-[transform,background-color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] active:scale-[0.985] ${
-                      justAdded
-                        ? 'bg-[#34D399] text-[#0B1117]'
-                        : 'bg-[#E2A84B] text-[#0B1117] hover:bg-[#F0B95E]'
+                    className={`inline-flex shrink-0 items-center gap-1 px-2.5 py-1.5 text-xs font-semibold transition-[transform,background-color,border-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] ${
+                      isAdded
+                        ? 'cursor-default bg-[#34D399] text-[#0B1117]'
+                        : 'bg-[#E2A84B] text-[#0B1117] hover:bg-[#F0B95E] active:scale-[0.985]'
                     }`}
                   >
-                    {justAdded ? (
+                    {isAdded ? (
                       <>
                         <Check className="h-3.5 w-3.5" />
                         <span>Added</span>
@@ -898,7 +1235,7 @@ export function TailoredResumeBuilder({
 
       {/* Split Editor & Illuminated Ivory A4 Sheet Preview */}
       <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
-        <div className="space-y-3 lg:col-span-5">
+        <div className="min-w-0 space-y-3 lg:col-span-5">
           <div>
             <label
               htmlFor="target-role-input"
@@ -911,7 +1248,7 @@ export function TailoredResumeBuilder({
               type="text"
               value={targetRole}
               onChange={(e) => setTargetRole(e.target.value)}
-              className="w-full border border-[#263345] bg-[#0B1117] px-3 py-2 text-xs font-medium text-[#F3F4F6] focus:border-[#E2A84B] focus:outline-none"
+              className="w-full border border-[#263345] bg-[#0B1117] px-3 py-2 text-base font-medium text-[#F3F4F6] focus:border-[#E2A84B] focus:outline-none sm:text-xs"
             />
           </div>
 
@@ -930,13 +1267,13 @@ export function TailoredResumeBuilder({
                 recalculateDraftFit(e.target.value);
               }}
               rows={16}
-              className="w-full border border-[#263345] bg-[#0B1117] p-3.5 text-xs leading-relaxed text-[#F3F4F6] focus:border-[#E2A84B] focus:outline-none"
+              className="w-full border border-[#263345] bg-[#0B1117] p-3.5 text-base leading-relaxed text-[#F3F4F6] focus:border-[#E2A84B] focus:outline-none sm:text-xs"
             />
           </div>
         </div>
 
         {/* Live Formatted Archival Ivory Print Sheet */}
-        <div className="flex flex-col justify-between space-y-3 lg:col-span-7">
+        <div className="flex min-w-0 flex-col justify-between space-y-3 lg:col-span-7">
           <div>
             <div className="mb-1 flex items-center justify-between text-xs text-[#94A3B8]">
               <span>Live sheet preview ({activeTemplate.name})</span>
@@ -947,31 +1284,31 @@ export function TailoredResumeBuilder({
 
             <div
               ref={previewScrollRef}
-              className="h-[440px] overflow-y-auto border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900 shadow-2xl"
+              className="h-[380px] overflow-y-auto border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900 shadow-2xl sm:h-[440px]"
             >
               {selectedTemplate === 'editorial_split' ? (
                 <div className="grid min-h-full grid-cols-12">
-                  <div className="col-span-4 border-r-2 border-[#E2A84B] bg-[#0F1722] p-4 text-white">
-                    <div className="font-editorial text-sm font-bold tracking-wide text-white">
+                  <div className="col-span-4 border-r-2 border-[#E2A84B] bg-[#0F1722] p-3 text-white sm:p-4">
+                    <div className="font-editorial text-xs font-bold tracking-wide text-white sm:text-sm">
                       {structured.name}
                     </div>
-                    <div className="mt-1 text-[10px] font-bold tracking-wider text-[#E2A84B] uppercase">
+                    <div className="mt-1 text-[9px] font-bold tracking-wider text-[#E2A84B] uppercase sm:text-[10px]">
                       {structured.headline}
                     </div>
-                    <div className="mt-3 space-y-1 border-t border-[#263345] pt-2.5 text-[10px] text-slate-300">
+                    <div className="mt-3 space-y-1 border-t border-[#263345] pt-2.5 text-[9px] break-words text-slate-300 sm:text-[10px]">
                       {structured.contactItems.map((m, idx) => (
                         <div key={idx}>{m}</div>
                       ))}
                     </div>
                   </div>
-                  <div className="col-span-8 space-y-2.5 p-4">
+                  <div className="col-span-8 space-y-2.5 p-3 sm:p-4">
                     {structured.sections.map((sec) => (
                       <div key={sec.title}>
                         <div className="border-b border-[#E2DDD2] pb-0.5 text-[10.5px] font-extrabold tracking-widest text-slate-900 uppercase">
                           {sec.title}
                         </div>
                         {sec.title.includes('SKILL') ? (
-                          <div className="mt-1 grid grid-cols-3 gap-x-4 gap-y-1 text-[10px] text-slate-800">
+                          <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-800 sm:grid-cols-3 sm:gap-x-4">
                             {sec.items.map((skill, idx) => (
                               <div key={idx}>• {skill}</div>
                             ))}
@@ -980,14 +1317,11 @@ export function TailoredResumeBuilder({
                           <div className="mt-1 space-y-1 text-[10.5px] leading-snug text-slate-800">
                             {sec.items.map((line, i) => {
                               const isBoldHead = isProjectOrRoleHeader(line);
-                              const isHighlighted =
-                                recentlyAddedTerm &&
-                                line
-                                  .toLowerCase()
-                                  .includes(`[${recentlyAddedTerm.toLowerCase()}]`);
+                              const isHighlighted = isLineHighlighted(line);
                               return (
                                 <p
                                   key={i}
+                                  data-newly-added={isHighlighted ? 'true' : undefined}
                                   className={`${
                                     isBoldHead ? 'pt-1 font-bold text-slate-900' : ''
                                   } ${
@@ -1007,7 +1341,7 @@ export function TailoredResumeBuilder({
                   </div>
                 </div>
               ) : (
-                <div className="p-6">
+                <div className="p-4 sm:p-6">
                   <div
                     className={
                       selectedTemplate === 'atelier_gold'
@@ -1018,7 +1352,7 @@ export function TailoredResumeBuilder({
                     }
                   >
                     <div
-                      className={`text-xl font-extrabold tracking-wide uppercase ${
+                      className={`text-lg font-extrabold tracking-wide uppercase sm:text-xl ${
                         selectedTemplate === 'executive_classic' ? 'font-editorial' : ''
                       }`}
                     >
@@ -1034,7 +1368,7 @@ export function TailoredResumeBuilder({
                       {structured.headline}
                     </div>
                     <div
-                      className={`mt-1.5 flex flex-wrap gap-4 text-[10px] ${
+                      className={`mt-1.5 flex flex-wrap gap-3 text-[10px] sm:gap-4 ${
                         selectedTemplate === 'executive_classic' ? 'justify-center' : ''
                       } ${
                         selectedTemplate === 'atelier_gold'
@@ -1061,7 +1395,7 @@ export function TailoredResumeBuilder({
                           {sec.title}
                         </div>
                         {sec.title.includes('SKILL') ? (
-                          <div className="mt-1 grid grid-cols-3 gap-x-4 gap-y-1 text-[10px] text-slate-800">
+                          <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-800 sm:grid-cols-3 sm:gap-x-4">
                             {sec.items.map((skill, idx) => (
                               <div key={idx}>• {skill}</div>
                             ))}
@@ -1070,14 +1404,11 @@ export function TailoredResumeBuilder({
                           <div className="mt-1 space-y-1 text-[10.5px] leading-snug text-slate-800">
                             {sec.items.map((line, i) => {
                               const isBoldHead = isProjectOrRoleHeader(line);
-                              const isHighlighted =
-                                recentlyAddedTerm &&
-                                line
-                                  .toLowerCase()
-                                  .includes(`[${recentlyAddedTerm.toLowerCase()}]`);
+                              const isHighlighted = isLineHighlighted(line);
                               return (
                                 <p
                                   key={i}
+                                  data-newly-added={isHighlighted ? 'true' : undefined}
                                   className={`${
                                     isBoldHead ? 'pt-1 font-bold text-slate-900' : ''
                                   } ${
@@ -1100,22 +1431,40 @@ export function TailoredResumeBuilder({
             </div>
           </div>
 
-          {/* Dedicated PDF Export Footer Bar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border border-[#263345] bg-[#0F1722] px-4 py-2.5">
+          {/* Dedicated PDF & All-Format Export Footer Bar */}
+          <div className="flex flex-wrap items-center justify-between gap-2.5 border border-[#263345] bg-[#0F1722] px-4 py-2.5">
             <span className="text-xs text-[#94A3B8]">
-              Ready to export as{' '}
+              Export{' '}
               <strong className="font-semibold text-[#F3F4F6]">
                 {activeTemplate.name}
               </strong>
             </span>
-            <button
-              type="button"
-              onClick={handleDownloadResumePdf}
-              className="inline-flex items-center gap-1.5 bg-[#E2A84B] px-4 py-1.5 text-xs font-semibold text-[#0B1117] transition-[transform,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:bg-[#F0B95E] active:scale-[0.985]"
-            >
-              <FileDown className="h-3.5 w-3.5" />
-              Download one-page PDF
-            </button>
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleDownloadFile('tex')}
+                className="inline-flex items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#E2A84B]"
+              >
+                <Download className="h-3 w-3 text-[#E2A84B]" />
+                LaTeX (.tex)
+              </button>
+              <button
+                type="button"
+                onClick={() => handleDownloadFile('doc')}
+                className="inline-flex items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#E2A84B]"
+              >
+                <Download className="h-3 w-3 text-[#E2A84B]" />
+                Word (.doc)
+              </button>
+              <button
+                type="button"
+                onClick={handleDownloadResumePdf}
+                className="inline-flex items-center gap-1.5 bg-[#E2A84B] px-4 py-1.5 text-xs font-semibold text-[#0B1117] transition-[transform,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:bg-[#F0B95E] active:scale-[0.985]"
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                Download one-page PDF
+              </button>
+            </div>
           </div>
         </div>
       </div>
