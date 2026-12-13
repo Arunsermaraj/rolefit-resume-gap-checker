@@ -11,6 +11,10 @@ import {
   LayoutTemplate,
   FileDown,
   ListPlus,
+  Eye,
+  X,
+  ZoomIn,
+  ZoomOut,
 } from 'lucide-react';
 import bulletTemplates from '@/data/bulletTemplates.json';
 import { analyzeGap, type KeywordResult } from '@/lib/nlpEngine';
@@ -156,13 +160,6 @@ function normalizeInlineSectionHeadings(rawText: string): string {
     .trim();
 }
 
-/**
- * Places added keywords and evidence bullets into their exact resume sections:
- * 1) Hard skills / tools are added into TECHNICAL SKILLS / SKILLS.
- * 2) Role / summary keywords enrich SUMMARY / PROFESSIONAL SUMMARY if present.
- * 3) Evidence bullets are inserted directly inside the primary EXPERIENCE or PROJECTS
- *    bullet block (never tacked onto the bottom of the resume).
- */
 function insertBulletIntoProperSection(
   currentText: string,
   term: string,
@@ -172,7 +169,7 @@ function insertBulletIntoProperSection(
   const cleanBullet = bullet.trim().replace(/^[•\-*]\s*/, '');
   const bulletLine = `• ${cleanBullet}`;
 
-  let lines = preparedText.split(/\r?\n/);
+  const lines = preparedText.split(/\r?\n/);
 
   const getHeadings = (arr: string[]) => {
     const list: { idx: number; heading: string }[] = [];
@@ -217,7 +214,6 @@ function insertBulletIntoProperSection(
       }
     }
   } else {
-    // Create TECHNICAL SKILLS right before EDUCATION if no Skills section exists
     const eduSection = headings.find((h) => h.heading === 'EDUCATION');
     if (eduSection) {
       lines.splice(eduSection.idx, 0, '', 'TECHNICAL SKILLS', term, '');
@@ -226,7 +222,7 @@ function insertBulletIntoProperSection(
     }
   }
 
-  // 2. If SUMMARY / PROFESSIONAL SUMMARY exists and term is a role/domain keyword, weave it in
+  // 2. If SUMMARY / PROFESSIONAL SUMMARY exists, weave keyword in
   headings = getHeadings(lines);
   const summarySection = headings.find((h) =>
     ['PROFESSIONAL SUMMARY', 'SUMMARY', 'PROFILE', 'OBJECTIVE'].includes(h.heading)
@@ -276,8 +272,6 @@ function insertBulletIntoProperSection(
       const nextHeading = headings[secPos + 1];
       const sectionEnd = nextHeading ? nextHeading.idx : lines.length;
 
-      // Find the end of the FIRST role/project's bullets inside this section
-      // so the new bullet sits right inside the top role/project instead of the bottom
       let insertAt = -1;
       let sawBullet = false;
 
@@ -289,7 +283,6 @@ function insertBulletIntoProperSection(
           sawBullet = true;
           insertAt = i + 1;
         } else if (sawBullet) {
-          // Reached the second role/project header inside the section — insert right above it
           insertAt = i;
           break;
         }
@@ -307,7 +300,6 @@ function insertBulletIntoProperSection(
 
       lines.splice(insertAt, 0, bulletLine);
     } else {
-      // No Experience or Projects section existed yet — place before Skills or Education
       const anchor = headings.find((h) =>
         ['TECHNICAL SKILLS', 'SKILLS', 'EDUCATION'].includes(h.heading)
       );
@@ -638,6 +630,8 @@ export function TailoredResumeBuilder({
   const [remainingMissing, setRemainingMissing] = useState<number>(
     results.filter((r) => r.status === 'missing').length
   );
+  const [isFullPreviewOpen, setIsFullPreviewOpen] = useState(false);
+  const [previewZoom, setPreviewZoom] = useState<number>(100);
 
   const missingItems = useMemo(() => {
     return results.filter((r) => r.status === 'missing').slice(0, 6);
@@ -677,6 +671,17 @@ export function TailoredResumeBuilder({
     setHighlightedBullets([]);
     setHighlightedSkills([]);
   }, [resumeText, jdText, initialScore, results]);
+
+  useEffect(() => {
+    if (!isFullPreviewOpen) return;
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setIsFullPreviewOpen(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isFullPreviewOpen]);
 
   const activeTemplate =
     RESUME_TEMPLATES.find((t) => t.id === selectedTemplate) ||
@@ -1001,6 +1006,242 @@ export function TailoredResumeBuilder({
   const isSkillHighlighted = (skill: string) => {
     if (highlightedSkills.length === 0) return false;
     return highlightedSkills.includes(skill.trim().toLowerCase());
+  };
+
+  const renderA4SheetContent = (isFullModal: boolean) => {
+    const skillItems =
+      structured.sections.find((s) => s.title.includes('SKILL'))?.items.slice(0, 14) || [];
+
+    if (selectedTemplate === 'editorial_split') {
+      return (
+        <div className="grid min-h-full grid-cols-12">
+          <div
+            className={`col-span-4 border-r-2 border-[#E2A84B] bg-[#0F1722] text-white ${
+              isFullModal ? 'p-6 sm:p-7' : 'p-3 sm:p-4'
+            }`}
+          >
+            <div
+              className={`font-editorial font-bold tracking-wide text-white ${
+                isFullModal ? 'text-lg sm:text-xl' : 'text-xs sm:text-sm'
+              }`}
+            >
+              {structured.name}
+            </div>
+            <div
+              className={`mt-1 font-bold tracking-wider text-[#E2A84B] uppercase ${
+                isFullModal ? 'text-xs' : 'text-[9px] sm:text-[10px]'
+              }`}
+            >
+              {structured.headline}
+            </div>
+            <div
+              className={`mt-3 space-y-1.5 border-t border-[#263345] pt-3 break-words text-slate-300 ${
+                isFullModal ? 'text-xs' : 'text-[9px] sm:text-[10px]'
+              }`}
+            >
+              {structured.contactItems.map((m, idx) => (
+                <div key={idx}>{m}</div>
+              ))}
+            </div>
+            {isFullModal && skillItems.length > 0 && (
+              <div className="mt-5 border-t border-[#263345] pt-4">
+                <div className="mb-2 text-[11px] font-extrabold tracking-widest text-[#E2A84B] uppercase">
+                  Core Stack
+                </div>
+                <div className="space-y-1 text-xs text-slate-200">
+                  {skillItems.map((s, idx) => (
+                    <div key={idx}>• {s}</div>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+          <div
+            className={`col-span-8 space-y-3 ${
+              isFullModal ? 'p-6 sm:p-8' : 'p-3 sm:p-4'
+            }`}
+          >
+            {structured.sections.map((sec) => (
+              <div key={sec.title}>
+                <div
+                  className={`border-b border-[#E2DDD2] pb-0.5 font-extrabold tracking-widest text-slate-900 uppercase ${
+                    isFullModal ? 'text-xs' : 'text-[10.5px]'
+                  }`}
+                >
+                  {sec.title}
+                </div>
+                {sec.title.includes('SKILL') ? (
+                  <div
+                    className={`mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-slate-800 sm:grid-cols-3 sm:gap-x-4 ${
+                      isFullModal ? 'text-xs' : 'text-[10px]'
+                    }`}
+                  >
+                    {sec.items.map((skill, idx) => {
+                      const skillHit = !isFullModal && isSkillHighlighted(skill);
+                      return (
+                        <div
+                          key={idx}
+                          className={
+                            skillHit
+                              ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
+                              : ''
+                          }
+                        >
+                          • {skill}
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  <div
+                    className={`mt-1.5 space-y-1.5 leading-relaxed text-slate-800 ${
+                      isFullModal ? 'text-xs' : 'text-[10.5px] leading-snug'
+                    }`}
+                  >
+                    {sec.items.map((line, i) => {
+                      const isBoldHead = isProjectOrRoleHeader(line);
+                      const isHighlighted = !isFullModal && isLineHighlighted(line);
+                      return (
+                        <p
+                          key={i}
+                          data-newly-added={isHighlighted ? 'true' : undefined}
+                          className={`${
+                            isBoldHead ? 'pt-1 font-bold text-slate-900' : ''
+                          } ${
+                            isHighlighted
+                              ? 'animate-proof-bullet animate-proof-highlight px-1 py-0.5'
+                              : ''
+                          }`}
+                        >
+                          {line}
+                        </p>
+                      );
+                    })}
+                  </div>
+                )}
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    return (
+      <div className={isFullModal ? 'p-6 sm:p-10' : 'p-4 sm:p-6'}>
+        <div
+          className={
+            selectedTemplate === 'atelier_gold'
+              ? 'mb-4 border-b-2 border-[#E2A84B] bg-[#0F1722] p-5 text-white'
+              : selectedTemplate === 'executive_classic'
+                ? 'mb-4 border-b-2 border-slate-900 pb-3.5 text-center'
+                : 'mb-4 border-l-4 border-amber-700 pl-3.5'
+          }
+        >
+          <div
+            className={`font-extrabold tracking-wide uppercase ${
+              isFullModal ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'
+            } ${selectedTemplate === 'executive_classic' ? 'font-editorial' : ''}`}
+          >
+            {structured.name}
+          </div>
+          <div
+            className={`mt-1 font-bold tracking-wider uppercase ${
+              isFullModal ? 'text-xs sm:text-sm' : 'text-xs'
+            } ${
+              selectedTemplate === 'atelier_gold'
+                ? 'text-[#E2A84B]'
+                : 'text-amber-800'
+            }`}
+          >
+            {structured.headline}
+          </div>
+          <div
+            className={`mt-2 flex flex-wrap gap-3 sm:gap-4 ${
+              isFullModal ? 'text-xs' : 'text-[10px]'
+            } ${
+              selectedTemplate === 'executive_classic' ? 'justify-center' : ''
+            } ${
+              selectedTemplate === 'atelier_gold'
+                ? 'text-slate-300'
+                : 'text-slate-700'
+            }`}
+          >
+            {structured.contactItems.map((m, idx) => (
+              <span key={idx}>{m}</span>
+            ))}
+          </div>
+        </div>
+
+        <div className={isFullModal ? 'space-y-4' : 'space-y-3'}>
+          {structured.sections.map((sec) => (
+            <div key={sec.title}>
+              <div
+                className={
+                  selectedTemplate === 'swiss_grid'
+                    ? `border-l-2 border-amber-700 bg-[#F4F1EA] px-2.5 py-1 font-extrabold tracking-widest text-slate-900 uppercase ${
+                        isFullModal ? 'text-xs' : 'text-[10px]'
+                      }`
+                    : `border-b border-[#E2DDD2] pb-0.5 font-extrabold tracking-widest text-slate-900 uppercase ${
+                        isFullModal ? 'text-xs' : 'text-[10.5px]'
+                      }`
+                }
+              >
+                {sec.title}
+              </div>
+              {sec.title.includes('SKILL') ? (
+                <div
+                  className={`mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-slate-800 sm:grid-cols-3 sm:gap-x-4 ${
+                    isFullModal ? 'text-xs' : 'text-[10px]'
+                  }`}
+                >
+                  {sec.items.map((skill, idx) => {
+                    const skillHit = !isFullModal && isSkillHighlighted(skill);
+                    return (
+                      <div
+                        key={idx}
+                        className={
+                          skillHit
+                            ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
+                            : ''
+                        }
+                      >
+                        • {skill}
+                      </div>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div
+                  className={`mt-1.5 space-y-1.5 text-slate-800 ${
+                    isFullModal ? 'text-xs leading-relaxed' : 'text-[10.5px] leading-snug'
+                  }`}
+                >
+                  {sec.items.map((line, i) => {
+                    const isBoldHead = isProjectOrRoleHeader(line);
+                    const isHighlighted = !isFullModal && isLineHighlighted(line);
+                    return (
+                      <p
+                        key={i}
+                        data-newly-added={isHighlighted ? 'true' : undefined}
+                        className={`${
+                          isBoldHead ? 'pt-1 font-bold text-slate-900' : ''
+                        } ${
+                          isHighlighted
+                            ? 'animate-proof-bullet animate-proof-highlight px-1 py-0.5'
+                            : ''
+                        }`}
+                      >
+                        {line}
+                      </p>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    );
   };
 
   return (
@@ -1343,183 +1584,31 @@ export function TailoredResumeBuilder({
         {/* Live Formatted Archival Ivory Print Sheet */}
         <div className="flex min-w-0 flex-col justify-between space-y-3 lg:col-span-7">
           <div>
-            <div className="mb-1 flex items-center justify-between text-xs text-[#94A3B8]">
+            <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2 text-xs text-[#94A3B8]">
               <span>Live sheet preview ({activeTemplate.name})</span>
-              <span className="tabular-metrics font-semibold text-[#E2A84B]">
-                A4 portrait • Fit {updatedScore}%
-              </span>
+              <div className="flex items-center gap-2.5">
+                <span className="tabular-metrics font-semibold text-[#E2A84B]">
+                  A4 portrait • Fit {updatedScore}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setPreviewZoom(100);
+                    setIsFullPreviewOpen(true);
+                  }}
+                  className="inline-flex items-center gap-1 border border-[#E2A84B]/50 bg-[#1A2533] px-2.5 py-1 text-[11px] font-semibold text-[#E2A84B] transition-[transform,border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:bg-[#E2A84B] hover:text-[#0B1117] active:scale-[0.985]"
+                >
+                  <Eye className="h-3 w-3" />
+                  <span>Full preview</span>
+                </button>
+              </div>
             </div>
 
             <div
               ref={previewScrollRef}
               className="h-[380px] overflow-y-auto border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900 shadow-2xl sm:h-[440px]"
             >
-              {selectedTemplate === 'editorial_split' ? (
-                <div className="grid min-h-full grid-cols-12">
-                  <div className="col-span-4 border-r-2 border-[#E2A84B] bg-[#0F1722] p-3 text-white sm:p-4">
-                    <div className="font-editorial text-xs font-bold tracking-wide text-white sm:text-sm">
-                      {structured.name}
-                    </div>
-                    <div className="mt-1 text-[9px] font-bold tracking-wider text-[#E2A84B] uppercase sm:text-[10px]">
-                      {structured.headline}
-                    </div>
-                    <div className="mt-3 space-y-1 border-t border-[#263345] pt-2.5 text-[9px] break-words text-slate-300 sm:text-[10px]">
-                      {structured.contactItems.map((m, idx) => (
-                        <div key={idx}>{m}</div>
-                      ))}
-                    </div>
-                  </div>
-                  <div className="col-span-8 space-y-2.5 p-3 sm:p-4">
-                    {structured.sections.map((sec) => (
-                      <div key={sec.title}>
-                        <div className="border-b border-[#E2DDD2] pb-0.5 text-[10.5px] font-extrabold tracking-widest text-slate-900 uppercase">
-                          {sec.title}
-                        </div>
-                        {sec.title.includes('SKILL') ? (
-                          <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-800 sm:grid-cols-3 sm:gap-x-4">
-                            {sec.items.map((skill, idx) => {
-                              const skillHit = isSkillHighlighted(skill);
-                              return (
-                                <div
-                                  key={idx}
-                                  className={
-                                    skillHit
-                                      ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
-                                      : ''
-                                  }
-                                >
-                                  • {skill}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="mt-1 space-y-1 text-[10.5px] leading-snug text-slate-800">
-                            {sec.items.map((line, i) => {
-                              const isBoldHead = isProjectOrRoleHeader(line);
-                              const isHighlighted = isLineHighlighted(line);
-                              return (
-                                <p
-                                  key={i}
-                                  data-newly-added={isHighlighted ? 'true' : undefined}
-                                  className={`${
-                                    isBoldHead ? 'pt-1 font-bold text-slate-900' : ''
-                                  } ${
-                                    isHighlighted
-                                      ? 'animate-proof-bullet animate-proof-highlight px-1 py-0.5'
-                                      : ''
-                                  }`}
-                                >
-                                  {line}
-                                </p>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              ) : (
-                <div className="p-4 sm:p-6">
-                  <div
-                    className={
-                      selectedTemplate === 'atelier_gold'
-                        ? 'mb-3.5 border-b-2 border-[#E2A84B] bg-[#0F1722] p-4 text-white'
-                        : selectedTemplate === 'executive_classic'
-                          ? 'mb-3.5 border-b-2 border-slate-900 pb-3 text-center'
-                          : 'mb-3.5 border-l-4 border-amber-700 pl-3'
-                    }
-                  >
-                    <div
-                      className={`text-lg font-extrabold tracking-wide uppercase sm:text-xl ${
-                        selectedTemplate === 'executive_classic' ? 'font-editorial' : ''
-                      }`}
-                    >
-                      {structured.name}
-                    </div>
-                    <div
-                      className={`mt-0.5 text-xs font-bold tracking-wider uppercase ${
-                        selectedTemplate === 'atelier_gold'
-                          ? 'text-[#E2A84B]'
-                          : 'text-amber-800'
-                      }`}
-                    >
-                      {structured.headline}
-                    </div>
-                    <div
-                      className={`mt-1.5 flex flex-wrap gap-3 text-[10px] sm:gap-4 ${
-                        selectedTemplate === 'executive_classic' ? 'justify-center' : ''
-                      } ${
-                        selectedTemplate === 'atelier_gold'
-                          ? 'text-slate-300'
-                          : 'text-slate-700'
-                      }`}
-                    >
-                      {structured.contactItems.map((m, idx) => (
-                        <span key={idx}>{m}</span>
-                      ))}
-                    </div>
-                  </div>
-
-                  <div className="space-y-3">
-                    {structured.sections.map((sec) => (
-                      <div key={sec.title}>
-                        <div
-                          className={
-                            selectedTemplate === 'swiss_grid'
-                              ? 'border-l-2 border-amber-700 bg-[#F4F1EA] px-2 py-0.5 text-[10px] font-extrabold tracking-widest text-slate-900 uppercase'
-                              : 'border-b border-[#E2DDD2] pb-0.5 text-[10.5px] font-extrabold tracking-widest text-slate-900 uppercase'
-                          }
-                        >
-                          {sec.title}
-                        </div>
-                        {sec.title.includes('SKILL') ? (
-                          <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-800 sm:grid-cols-3 sm:gap-x-4">
-                            {sec.items.map((skill, idx) => {
-                              const skillHit = isSkillHighlighted(skill);
-                              return (
-                                <div
-                                  key={idx}
-                                  className={
-                                    skillHit
-                                      ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
-                                      : ''
-                                  }
-                                >
-                                  • {skill}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        ) : (
-                          <div className="mt-1 space-y-1 text-[10.5px] leading-snug text-slate-800">
-                            {sec.items.map((line, i) => {
-                              const isBoldHead = isProjectOrRoleHeader(line);
-                              const isHighlighted = isLineHighlighted(line);
-                              return (
-                                <p
-                                  key={i}
-                                  data-newly-added={isHighlighted ? 'true' : undefined}
-                                  className={`${
-                                    isBoldHead ? 'pt-1 font-bold text-slate-900' : ''
-                                  } ${
-                                    isHighlighted
-                                      ? 'animate-proof-bullet animate-proof-highlight px-1 py-0.5'
-                                      : ''
-                                  }`}
-                                >
-                                  {line}
-                                </p>
-                              );
-                            })}
-                          </div>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              )}
+              {renderA4SheetContent(false)}
             </div>
           </div>
 
@@ -1532,6 +1621,17 @@ export function TailoredResumeBuilder({
               </strong>
             </span>
             <div className="flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setPreviewZoom(100);
+                  setIsFullPreviewOpen(true);
+                }}
+                className="inline-flex items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#E2A84B]"
+              >
+                <Eye className="h-3 w-3 text-[#E2A84B]" />
+                Preview
+              </button>
               <button
                 type="button"
                 onClick={() => handleDownloadFile('tex')}
@@ -1560,6 +1660,113 @@ export function TailoredResumeBuilder({
           </div>
         </div>
       </div>
+
+      {/* Full-Screen A4 Sheet Inspection Modal */}
+      {isFullPreviewOpen && (
+        <div
+          role="dialog"
+          aria-modal="true"
+          aria-label="Full A4 resume preview"
+          onClick={() => setIsFullPreviewOpen(false)}
+          className="fixed inset-0 z-50 flex flex-col bg-[#0B1117]/90 backdrop-blur-xs"
+        >
+          {/* Modal Top Controls */}
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="flex flex-wrap items-center justify-between gap-3 border-b border-[#263345] bg-[#0F1722] px-4 py-3 sm:px-6"
+          >
+            <div className="flex flex-wrap items-center gap-2.5">
+              <span className="font-editorial text-base font-normal text-[#F3F4F6] sm:text-lg">
+                Full A4 sheet preview
+              </span>
+              <span className="tabular-metrics border border-[#E2A84B]/40 bg-[#E2A84B]/10 px-2 py-0.5 text-xs font-semibold text-[#E2A84B]">
+                Fit {updatedScore}%
+              </span>
+
+              {/* Quick Template Switcher inside Full Preview */}
+              <div className="hidden items-center border border-[#263345] bg-[#131C26] p-0.5 md:flex">
+                {RESUME_TEMPLATES.map((tpl) => {
+                  const isSelected = tpl.id === selectedTemplate;
+                  return (
+                    <button
+                      key={tpl.id}
+                      type="button"
+                      onClick={() => setSelectedTemplate(tpl.id)}
+                      className={`px-2.5 py-1 text-[11px] transition-colors ${
+                        isSelected
+                          ? 'bg-[#E2A84B] font-semibold text-[#0B1117]'
+                          : 'text-[#94A3B8] hover:text-[#F3F4F6]'
+                      }`}
+                    >
+                      {tpl.name}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="flex items-center gap-2">
+              {/* Zoom Controls */}
+              <div className="hidden items-center border border-[#263345] bg-[#131C26] sm:flex">
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => Math.max(85, z - 15))}
+                  aria-label="Zoom out"
+                  className="p-1.5 text-[#94A3B8] hover:text-[#F3F4F6]"
+                >
+                  <ZoomOut className="h-3.5 w-3.5" />
+                </button>
+                <span className="tabular-metrics px-2 text-xs font-medium text-[#F3F4F6]">
+                  {previewZoom}%
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setPreviewZoom((z) => Math.min(130, z + 15))}
+                  aria-label="Zoom in"
+                  className="p-1.5 text-[#94A3B8] hover:text-[#F3F4F6]"
+                >
+                  <ZoomIn className="h-3.5 w-3.5" />
+                </button>
+              </div>
+
+              <button
+                type="button"
+                onClick={handleDownloadResumePdf}
+                className="inline-flex items-center gap-1.5 bg-[#E2A84B] px-3.5 py-1.5 text-xs font-semibold text-[#0B1117] transition-colors hover:bg-[#F0B95E]"
+              >
+                <FileDown className="h-3.5 w-3.5" />
+                <span>Download PDF</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setIsFullPreviewOpen(false)}
+                aria-label="Close full preview"
+                className="inline-flex items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#E2A84B] hover:text-[#F3F4F6]"
+              >
+                <X className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Close</span>
+              </button>
+            </div>
+          </div>
+
+          {/* Centered Full-Page Archival Ivory Sheet */}
+          <div
+            onClick={() => setIsFullPreviewOpen(false)}
+            className="flex-1 overflow-y-auto p-3 sm:p-8"
+          >
+            <div
+              onClick={(e) => e.stopPropagation()}
+              style={{
+                maxWidth: `${Math.round((794 * previewZoom) / 100)}px`,
+              }}
+              className="animate-atelier-in mx-auto min-h-[960px] w-full border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900 shadow-2xl"
+            >
+              {renderA4SheetContent(true)}
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }
