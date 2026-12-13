@@ -3,7 +3,6 @@
 import {
   Sparkles,
   LayoutDashboard,
-  Target,
   FileText,
   Wand2,
   History,
@@ -32,8 +31,7 @@ export function Sidebar({
 }: SidebarProps) {
   const navItems = [
     { id: 'workspace', label: 'Resume & JD Input', icon: LayoutDashboard },
-    { id: 'overview', label: 'Match & Donut Rings', icon: Target },
-    { id: 'matrix', label: 'Keyword Gap Matrix', icon: FileText },
+    { id: 'matrix', label: 'What to Add', icon: FileText },
     { id: 'builder', label: 'Tailored Resume Draft', icon: Wand2 },
   ];
 
@@ -53,7 +51,7 @@ export function Sidebar({
           </div>
         </div>
 
-        {/* Active Resume Card (mirrors wallet card in screenshot) */}
+        {/* Active Resume Card */}
         <div className="rounded-xl border border-[#1E293B] bg-[#131B2E] p-3">
           <div className="flex items-center gap-2.5">
             <div className="h-8 w-8 shrink-0 rounded-lg bg-gradient-to-tr from-indigo-500 via-cyan-400 to-emerald-400 p-[1px]">

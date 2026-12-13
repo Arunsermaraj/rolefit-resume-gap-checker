@@ -4,7 +4,6 @@ import { useEffect, useState } from 'react';
 import { X, Trash2, Clock, Search, Bell } from 'lucide-react';
 import { Sidebar } from '@/components/Sidebar';
 import { InputWorkspace } from '@/components/InputWorkspace';
-import { ScoreOverview } from '@/components/ScoreOverview';
 import { KeywordMatrix } from '@/components/KeywordMatrix';
 import { AnnotatedPreview } from '@/components/AnnotatedPreview';
 import { TailoredResumeBuilder } from '@/components/TailoredResumeBuilder';
@@ -38,6 +37,7 @@ export default function HomePage() {
   const [isHistoryOpen, setIsHistoryOpen] = useState(false);
   const [activeSection, setActiveSection] = useState('workspace');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
+  const [resumePdfExporter, setResumePdfExporter] = useState<(() => void) | null>(null);
 
   useEffect(() => {
     try {
@@ -111,8 +111,8 @@ export default function HomePage() {
     const elapsedMs = (performance.now() - start).toFixed(1);
     setAnalysis(result);
     setSelectedGapItem(null);
-    setActiveSection('overview');
-    setStatusMessage(`Analyzed in ${elapsedMs} ms • ${result.results.length} terms evaluated.`);
+    setActiveSection('matrix');
+    setStatusMessage(`Analyzed in ${elapsedMs} ms • ${result.overallScore}% Fit • ${result.summaryCounts.missing} items to add.`);
 
     const presetObj = ROLE_PRESETS.find((p) => p.id === selectedPresetId);
     const firstJdLine =
@@ -151,6 +151,14 @@ export default function HomePage() {
     setStatusMessage('Cleared saved local analysis history.');
   };
 
+  const handleExportCustomizedResumePdf = () => {
+    if (resumePdfExporter) {
+      resumePdfExporter();
+    } else {
+      window.print();
+    }
+  };
+
   return (
     <div className="flex min-h-screen flex-col bg-[#0B101D] text-slate-100 lg:flex-row">
       <Sidebar
@@ -158,7 +166,7 @@ export default function HomePage() {
         onNavigate={handleNavigate}
         onLoadSample={handleLoadSample}
         onToggleHistory={() => setIsHistoryOpen((prev) => !prev)}
-        onExportReport={analysis ? () => window.print() : undefined}
+        onExportReport={analysis ? handleExportCustomizedResumePdf : undefined}
         historyCount={history.length}
         resumeFileName={resumeFileName}
       />
@@ -170,20 +178,13 @@ export default function HomePage() {
               Resume Alignment &amp; Template Studio
             </h1>
             <p className="text-[11px] text-slate-400">
-              Upload resume &amp; job role → view fit % &amp; missing items → update score &amp; pick template
+              Upload resume &amp; job role → see fit % &amp; what to add → customize template &amp; download PDF
             </p>
           </div>
 
           <div className="flex items-center gap-2.5">
             {analysis && (
               <div className="hidden items-center gap-1 rounded-xl border border-[#1E293B] bg-[#111827] p-1 md:flex">
-                <button
-                  type="button"
-                  onClick={() => handleNavigate('overview')}
-                  className="rounded-lg px-2.5 py-1 text-[11px] font-medium text-slate-300 transition hover:bg-[#1E293B] hover:text-cyan-300"
-                >
-                  Fit %
-                </button>
                 <button
                   type="button"
                   onClick={() => handleNavigate('matrix')}
@@ -196,7 +197,7 @@ export default function HomePage() {
                   onClick={() => handleNavigate('builder')}
                   className="rounded-lg bg-cyan-500/15 px-2.5 py-1 text-[11px] font-semibold text-cyan-300 transition hover:bg-cyan-500/25"
                 >
-                  Templates
+                  Tailored Resume &amp; Templates
                 </button>
               </div>
             )}
@@ -254,8 +255,6 @@ export default function HomePage() {
 
           {analysis && (
             <section className="space-y-6">
-              <ScoreOverview analysis={analysis} />
-
               <div
                 id="matrix"
                 className="transition-all duration-300 [&_.bg-white]:!bg-[#111827] [&_.bg-\[\#F8FAFC\]]:!bg-[#0E1424] [&_.border-\[\#E2E8F0\]]:!border-[#1E293B] [&_.border-\[\#F1F5F9\]]:!border-[#1E293B] [&_.text-\[\#0F172A\]]:!text-slate-100 [&_.text-\[\#475569\]]:!text-slate-400"
@@ -280,6 +279,7 @@ export default function HomePage() {
                   jdText={jdText}
                   results={analysis.results}
                   initialScore={analysis.overallScore}
+                  onRegisterPdfExporter={setResumePdfExporter}
                 />
               </div>
             </section>
