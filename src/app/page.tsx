@@ -13,6 +13,7 @@ import { BulletHelperModal } from '@/components/BulletHelperModal';
 import { LiveLoadingScreen } from '@/components/LiveLoadingScreen';
 import { analyzeGap, type GapAnalysisResult, type KeywordResult } from '@/lib/nlpEngine';
 import { ROLE_PRESETS, SAMPLE_RESUME } from '@/lib/sampleData';
+import { ALL_ROLE_PRESETS } from '@/data/allRolePresets';
 
 interface HistoryEntry {
   id: string;
@@ -140,7 +141,9 @@ export default function HomePage() {
   const handleSelectPreset = (presetId: string) => {
     setSelectedPresetId(presetId);
     if (presetId === 'custom') return;
-    const found = ROLE_PRESETS.find((p) => p.id === presetId);
+    const found =
+      ROLE_PRESETS.find((p) => p.id === presetId) ||
+      ALL_ROLE_PRESETS.find((p) => p.id === presetId);
     if (found) {
       setJdText(found.jdSample);
       setAnalysis(null);
@@ -177,7 +180,9 @@ export default function HomePage() {
         `Analyzed in ${elapsedMs} ms: ${result.overallScore}% fit with ${result.summaryCounts.missing} missing items.`
       );
 
-      const presetObj = ROLE_PRESETS.find((p) => p.id === selectedPresetId);
+      const presetObj =
+        ROLE_PRESETS.find((p) => p.id === selectedPresetId) ||
+        ALL_ROLE_PRESETS.find((p) => p.id === selectedPresetId);
       const firstJdLine =
         jdText
           .split(/\r?\n/)

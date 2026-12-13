@@ -138,132 +138,188 @@ function normalizeSectionHeading(line: string): string | null {
   return null;
 }
 
+function normalizeInlineSectionHeadings(rawText: string): string {
+  const upperHeadingPattern = new RegExp(
+    `(?:^|\\n|\\s+)(${KNOWN_SECTION_HEADINGS.map((h) =>
+      h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    ).join('|')})(?=\\s|\\n|:|$)`,
+    'g'
+  );
+
+  return rawText
+    .replace(upperHeadingPattern, '\n$1\n')
+    .replace(
+      /^\s*(Professional Summary|Technical Skills|Work Experience|Professional Experience|Projects & Research|Experience|Projects|Skills|Education|Certifications|Internships)\s*:?\s*$/gim,
+      (_, heading: string) => heading.toUpperCase()
+    )
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}
+
 /**
- * Places an added evidence bullet into its proper section on the resume
- * (Experience first, then Projects, or a dedicated Experience & Projects section
- * placed before Education/Skills) and optionally appends hard skills to Skills.
+ * Places added keywords and evidence bullets into their exact resume sections:
+ * 1) Hard skills / tools are added into TECHNICAL SKILLS / SKILLS.
+ * 2) Role / summary keywords enrich SUMMARY / PROFESSIONAL SUMMARY if present.
+ * 3) Evidence bullets are inserted directly inside the primary EXPERIENCE or PROJECTS
+ *    bullet block (never tacked onto the bottom of the resume).
  */
 function insertBulletIntoProperSection(
   currentText: string,
   term: string,
   bullet: string
 ): string {
+  const preparedText = normalizeInlineSectionHeadings(currentText);
   const cleanBullet = bullet.trim().replace(/^[•\-*]\s*/, '');
-  if (currentText.toLowerCase().includes(cleanBullet.toLowerCase())) {
-    return currentText;
-  }
-
   const bulletLine = `• ${cleanBullet}`;
-  const lines = currentText.split(/\r?\n/);
 
-  const headingIndices: { idx: number; heading: string }[] = [];
-  lines.forEach((line, idx) => {
-    const normalized = normalizeSectionHeading(line);
-    if (normalized) {
-      headingIndices.push({ idx, heading: normalized });
-    }
-  });
+  let lines = preparedText.split(/\r?\n/);
 
-  // Priority 1: Experience section; Priority 2: Projects section
-  const targetSection =
-    headingIndices.find((h) =>
-      [
-        'PROFESSIONAL EXPERIENCE',
-        'WORK EXPERIENCE',
-        'EXPERIENCE',
-        'INTERNSHIPS',
-        'EXPERIENCE & PROJECTS',
-      ].includes(h.heading)
-    ) ||
-    headingIndices.find((h) =>
-      [
-        'PROJECTS & RESEARCH',
-        'PROJECTS',
-        'LABORATORY & PRACTICAL WORK',
-      ].includes(h.heading)
-    );
-
-  let updatedLines: string[];
-
-  if (targetSection) {
-    const currentPos = headingIndices.indexOf(targetSection);
-    const nextHeading = headingIndices[currentPos + 1];
-    let insertAt = nextHeading ? nextHeading.idx : lines.length;
-
-    // Walk backward past trailing blank lines before the next heading
-    while (insertAt > targetSection.idx + 1 && lines[insertAt - 1].trim() === '') {
-      insertAt -= 1;
-    }
-
-    updatedLines = [
-      ...lines.slice(0, insertAt),
-      bulletLine,
-      ...lines.slice(insertAt),
-    ];
-  } else {
-    // Insert a proper EXPERIENCE & PROJECTS section before EDUCATION or SKILLS if present
-    const anchorHeading = headingIndices.find((h) =>
-      ['EDUCATION', 'TECHNICAL SKILLS', 'SKILLS', 'CERTIFICATIONS'].includes(h.heading)
-    );
-
-    if (anchorHeading) {
-      let insertAt = anchorHeading.idx;
-      while (insertAt > 0 && lines[insertAt - 1].trim() === '') {
-        insertAt -= 1;
+  const getHeadings = (arr: string[]) => {
+    const list: { idx: number; heading: string }[] = [];
+    arr.forEach((line, idx) => {
+      const normalized = normalizeSectionHeading(line);
+      if (normalized) {
+        list.push({ idx, heading: normalized });
       }
-      updatedLines = [
-        ...lines.slice(0, insertAt),
-        '',
-        'EXPERIENCE & PROJECTS',
-        bulletLine,
-        '',
-        ...lines.slice(insertAt),
-      ];
-    } else {
-      updatedLines = [...lines, '', 'EXPERIENCE & PROJECTS', bulletLine];
-    }
-  }
+    });
+    return list;
+  };
 
-  let nextText = updatedLines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-
-  // Also add the keyword into Technical Skills / Skills if a Skills section exists and lacks it
+  // 1. Place the skill/keyword into TECHNICAL SKILLS / SKILLS
   const skillRegex = new RegExp(
     `\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`,
     'i'
   );
-  const finalLines = nextText.split(/\r?\n/);
-  const updatedHeadings: { idx: number; heading: string }[] = [];
-  finalLines.forEach((line, idx) => {
-    const normalized = normalizeSectionHeading(line);
-    if (normalized) {
-      updatedHeadings.push({ idx, heading: normalized });
-    }
-  });
-
-  const skillsSection = updatedHeadings.find((h) =>
+  let headings = getHeadings(lines);
+  const skillsSection = headings.find((h) =>
     ['TECHNICAL SKILLS', 'SKILLS'].includes(h.heading)
   );
+
   if (skillsSection) {
-    const sPos = updatedHeadings.indexOf(skillsSection);
-    const nextSec = updatedHeadings[sPos + 1];
-    let lastSkillLineIdx = nextSec ? nextSec.idx - 1 : finalLines.length - 1;
+    const sPos = headings.indexOf(skillsSection);
+    const nextSec = headings[sPos + 1];
+    let lastSkillLineIdx = nextSec ? nextSec.idx - 1 : lines.length - 1;
     while (
       lastSkillLineIdx > skillsSection.idx &&
-      finalLines[lastSkillLineIdx].trim() === ''
+      lines[lastSkillLineIdx].trim() === ''
     ) {
       lastSkillLineIdx -= 1;
     }
 
-    const skillsBlock = finalLines
+    const skillsBlock = lines
       .slice(skillsSection.idx + 1, lastSkillLineIdx + 1)
       .join(' ');
-    if (lastSkillLineIdx > skillsSection.idx && !skillRegex.test(skillsBlock)) {
-      finalLines[lastSkillLineIdx] = `${finalLines[lastSkillLineIdx].trimEnd()}, ${term}`;
-      nextText = finalLines.join('\n');
+    if (!skillRegex.test(skillsBlock)) {
+      if (lastSkillLineIdx > skillsSection.idx) {
+        lines[lastSkillLineIdx] = `${lines[lastSkillLineIdx].trimEnd()}, ${term}`;
+      } else {
+        lines.splice(skillsSection.idx + 1, 0, term);
+      }
+    }
+  } else {
+    // Create TECHNICAL SKILLS right before EDUCATION if no Skills section exists
+    const eduSection = headings.find((h) => h.heading === 'EDUCATION');
+    if (eduSection) {
+      lines.splice(eduSection.idx, 0, '', 'TECHNICAL SKILLS', term, '');
+    } else {
+      lines.push('', 'TECHNICAL SKILLS', term);
     }
   }
 
-  return nextText;
+  // 2. If SUMMARY / PROFESSIONAL SUMMARY exists and term is a role/domain keyword, weave it in
+  headings = getHeadings(lines);
+  const summarySection = headings.find((h) =>
+    ['PROFESSIONAL SUMMARY', 'SUMMARY', 'PROFILE', 'OBJECTIVE'].includes(h.heading)
+  );
+  if (summarySection) {
+    const sumPos = headings.indexOf(summarySection);
+    const nextSec = headings[sumPos + 1];
+    let lastSumLineIdx = nextSec ? nextSec.idx - 1 : lines.length - 1;
+    while (
+      lastSumLineIdx > summarySection.idx &&
+      lines[lastSumLineIdx].trim() === ''
+    ) {
+      lastSumLineIdx -= 1;
+    }
+    const sumBlock = lines
+      .slice(summarySection.idx + 1, lastSumLineIdx + 1)
+      .join(' ');
+    if (lastSumLineIdx > summarySection.idx && !skillRegex.test(sumBlock)) {
+      const existing = lines[lastSumLineIdx].trimEnd().replace(/\.$/, '');
+      lines[lastSumLineIdx] = `${existing}, with hands-on ${term} execution.`;
+    }
+  }
+
+  // 3. Insert the evidence bullet inside the primary EXPERIENCE or PROJECTS section
+  if (!preparedText.toLowerCase().includes(cleanBullet.toLowerCase())) {
+    headings = getHeadings(lines);
+    const workOrProjectSection =
+      headings.find((h) =>
+        [
+          'PROFESSIONAL EXPERIENCE',
+          'WORK EXPERIENCE',
+          'EXPERIENCE',
+          'INTERNSHIPS',
+          'EXPERIENCE & PROJECTS',
+        ].includes(h.heading)
+      ) ||
+      headings.find((h) =>
+        [
+          'PROJECTS & RESEARCH',
+          'PROJECTS',
+          'LABORATORY & PRACTICAL WORK',
+        ].includes(h.heading)
+      );
+
+    if (workOrProjectSection) {
+      const secPos = headings.indexOf(workOrProjectSection);
+      const nextHeading = headings[secPos + 1];
+      const sectionEnd = nextHeading ? nextHeading.idx : lines.length;
+
+      // Find the end of the FIRST role/project's bullets inside this section
+      // so the new bullet sits right inside the top role/project instead of the bottom
+      let insertAt = -1;
+      let sawBullet = false;
+
+      for (let i = workOrProjectSection.idx + 1; i < sectionEnd; i += 1) {
+        const trimmed = lines[i].trim();
+        if (!trimmed) continue;
+
+        if (/^[•\-*]\s+/.test(trimmed)) {
+          sawBullet = true;
+          insertAt = i + 1;
+        } else if (sawBullet) {
+          // Reached the second role/project header inside the section — insert right above it
+          insertAt = i;
+          break;
+        }
+      }
+
+      if (insertAt === -1) {
+        insertAt = sectionEnd;
+        while (
+          insertAt > workOrProjectSection.idx + 1 &&
+          lines[insertAt - 1].trim() === ''
+        ) {
+          insertAt -= 1;
+        }
+      }
+
+      lines.splice(insertAt, 0, bulletLine);
+    } else {
+      // No Experience or Projects section existed yet — place before Skills or Education
+      const anchor = headings.find((h) =>
+        ['TECHNICAL SKILLS', 'SKILLS', 'EDUCATION'].includes(h.heading)
+      );
+      if (anchor) {
+        lines.splice(anchor.idx, 0, '', 'EXPERIENCE & PROJECTS', bulletLine, '');
+      } else {
+        lines.push('', 'EXPERIENCE & PROJECTS', bulletLine);
+      }
+    }
+  }
+
+  return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): string[] {
@@ -577,6 +633,7 @@ export function TailoredResumeBuilder({
   const [copiedDraft, setCopiedDraft] = useState(false);
   const [addedTerms, setAddedTerms] = useState<string[]>([]);
   const [highlightedBullets, setHighlightedBullets] = useState<string[]>([]);
+  const [highlightedSkills, setHighlightedSkills] = useState<string[]>([]);
   const [updatedScore, setUpdatedScore] = useState<number>(initialScore);
   const [remainingMissing, setRemainingMissing] = useState<number>(
     results.filter((r) => r.status === 'missing').length
@@ -618,6 +675,7 @@ export function TailoredResumeBuilder({
     setCopiedDraft(false);
     setAddedTerms([]);
     setHighlightedBullets([]);
+    setHighlightedSkills([]);
   }, [resumeText, jdText, initialScore, results]);
 
   const activeTemplate =
@@ -817,10 +875,12 @@ export function TailoredResumeBuilder({
     setAddedTerms((prev) => (prev.includes(term) ? prev : [...prev, term]));
     const normalizedBullet = bullet.trim().replace(/^[•\-*]\s*/, '').toLowerCase();
     setHighlightedBullets([normalizedBullet]);
+    setHighlightedSkills([term.toLowerCase()]);
     scrollPreviewToNewBullet();
 
     window.setTimeout(() => {
       setHighlightedBullets([]);
+      setHighlightedSkills([]);
     }, 1800);
   };
 
@@ -844,10 +904,12 @@ export function TailoredResumeBuilder({
     setHighlightedBullets(
       pending.map((p) => p.bullet.trim().replace(/^[•\-*]\s*/, '').toLowerCase())
     );
+    setHighlightedSkills(pending.map((p) => p.term.toLowerCase()));
     scrollPreviewToNewBullet();
 
     window.setTimeout(() => {
       setHighlightedBullets([]);
+      setHighlightedSkills([]);
     }, 1800);
   };
 
@@ -857,6 +919,7 @@ export function TailoredResumeBuilder({
     setCopiedDraft(false);
     setAddedTerms([]);
     setHighlightedBullets([]);
+    setHighlightedSkills([]);
     recalculateDraftFit(reset);
   };
 
@@ -933,6 +996,11 @@ export function TailoredResumeBuilder({
     if (highlightedBullets.length === 0) return false;
     const normalizedLine = line.trim().replace(/^[•\-*]\s*/, '').toLowerCase();
     return highlightedBullets.some((b) => normalizedLine.includes(b.slice(0, 40)));
+  };
+
+  const isSkillHighlighted = (skill: string) => {
+    if (highlightedSkills.length === 0) return false;
+    return highlightedSkills.includes(skill.trim().toLowerCase());
   };
 
   return (
@@ -1155,7 +1223,7 @@ export function TailoredResumeBuilder({
                 Suggested evidence bullets for missing requirements
               </span>
               <span className="ml-2 hidden text-xs text-[#94A3B8] sm:inline">
-                • Automatically placed into Experience / Projects &amp; Skills
+                • Places skills in Technical Skills &amp; bullets inside Experience / Projects
               </span>
             </div>
 
@@ -1309,9 +1377,21 @@ export function TailoredResumeBuilder({
                         </div>
                         {sec.title.includes('SKILL') ? (
                           <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-800 sm:grid-cols-3 sm:gap-x-4">
-                            {sec.items.map((skill, idx) => (
-                              <div key={idx}>• {skill}</div>
-                            ))}
+                            {sec.items.map((skill, idx) => {
+                              const skillHit = isSkillHighlighted(skill);
+                              return (
+                                <div
+                                  key={idx}
+                                  className={
+                                    skillHit
+                                      ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
+                                      : ''
+                                  }
+                                >
+                                  • {skill}
+                                </div>
+                              );
+                            })}
                           </div>
                         ) : (
                           <div className="mt-1 space-y-1 text-[10.5px] leading-snug text-slate-800">
@@ -1396,9 +1476,21 @@ export function TailoredResumeBuilder({
                         </div>
                         {sec.title.includes('SKILL') ? (
                           <div className="mt-1 grid grid-cols-2 gap-x-3 gap-y-1 text-[10px] text-slate-800 sm:grid-cols-3 sm:gap-x-4">
-                            {sec.items.map((skill, idx) => (
-                              <div key={idx}>• {skill}</div>
-                            ))}
+                            {sec.items.map((skill, idx) => {
+                              const skillHit = isSkillHighlighted(skill);
+                              return (
+                                <div
+                                  key={idx}
+                                  className={
+                                    skillHit
+                                      ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
+                                      : ''
+                                  }
+                                >
+                                  • {skill}
+                                </div>
+                              );
+                            })}
                           </div>
                         ) : (
                           <div className="mt-1 space-y-1 text-[10.5px] leading-snug text-slate-800">
