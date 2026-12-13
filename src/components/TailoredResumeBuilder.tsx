@@ -150,21 +150,33 @@ function normalizeSectionHeading(line: string): string | null {
 }
 
 function normalizeInlineSectionHeadings(rawText: string): string {
-  const upperHeadingPattern = new RegExp(
-    `(?:^|\\n|\\s+)(${KNOWN_SECTION_HEADINGS.map((h) =>
-      h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    ).join('|')})(?=\\s|\\n|:|$)`,
+  const escapedHeadings = KNOWN_SECTION_HEADINGS.map((h) =>
+    h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  ).join('|');
+
+  // Standalone Title-Case or ALL-CAPS section headings
+  const standaloneHeadingRegex = new RegExp(
+    `(?:^|\\n)\\s*(${escapedHeadings})\\s*:?\\s*(?=\\n|$)`,
+    'gi'
+  );
+
+  let normalized = rawText.replace(
+    standaloneHeadingRegex,
+    (_, heading: string) => `\n${heading.toUpperCase()}\n`
+  );
+
+  // Inline ALL-CAPS headings when PDF text extraction merges lines
+  const inlineUpperHeadingRegex = new RegExp(
+    `(?:^|\\n|\\s+)(${escapedHeadings})(?=\\s|\\n|:|$)`,
     'g'
   );
 
-  return rawText
-    .replace(upperHeadingPattern, '\n$1\n')
-    .replace(
-      /^\s*(Professional Summary|Technical Skills|Work Experience|Professional Experience|Projects & Research|Experience|Projects|Skills|Education|Certifications|Internships)\s*:?\s*$/gim,
-      (_, heading: string) => heading.toUpperCase()
-    )
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
+  normalized = normalized.replace(
+    inlineUpperHeadingRegex,
+    (_, heading: string) => `\n${heading}\n`
+  );
+
+  return normalized.replace(/\n{3,}/g, '\n\n').trim();
 }
 
 function insertBulletIntoProperSection(
@@ -335,6 +347,10 @@ function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): s
     .filter(Boolean);
 
   if (sectionTitle.includes('SKILL')) {
+    if (existingLines.some((l) => l.includes(':'))) {
+      return existingLines;
+    }
+
     const cleaned = text
       .replace(/Domain\s*\|\s*Technologies\s*&\s*Methods/gi, '')
       .replace(/Domain Technologies & Methods/gi, '')
@@ -345,11 +361,11 @@ function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): s
     return cleaned
       .split(/[\n,|•]/)
       .map((s) => s.trim())
-      .filter((s) => s.length > 1 && s.length < 36);
+      .filter((s) => s.length > 1 && s.length < 48);
   }
 
   if (sectionTitle.includes('EDUCATION')) {
-    let edu = existingLines.join(' ');
+    let edu = existingLines.join('\n');
     edu = edu
       .replace(/(VIT Bhopal University)/gi, '\n$1')
       .replace(/(Bhopal, Madhya Pradesh)/gi, ' — $1')
@@ -389,21 +405,24 @@ function parseResumeIntoSections(
   draftText: string,
   targetRoleHeadline: string
 ): ParsedResumeStructure {
-  let prepared = draftText
+  const withoutBanner = draftText
     .replace(/^TARGET ROLE:[^\n]*\n*/i, '')
     .replace(/Arun Sermaraj B\s*[—-]?\s*Resume/gi, '')
     .replace(/Page \d+ of \d+/gi, '')
     .trim();
 
-  const headingPattern = new RegExp(
-    `(?:^|\\n|\\s+)(${KNOWN_SECTION_HEADINGS.map((h) =>
-      h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
-    ).join('|')})(?=\\s|\\n|:|$)`,
+  const normalizedText = normalizeInlineSectionHeadings(withoutBanner);
+  const escapedHeadings = KNOWN_SECTION_HEADINGS.map((h) =>
+    h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+  ).join('|');
+
+  const sectionSplitRegex = new RegExp(
+    `(?:^|\\n)(${escapedHeadings})(?=\\n|$)`,
     'g'
   );
-  prepared = prepared.replace(headingPattern, '\n###SEC###$1\n');
+  const markedText = normalizedText.replace(sectionSplitRegex, '\n###SEC###$1\n');
 
-  const parts = prepared.split('###SEC###');
+  const parts = markedText.split('###SEC###');
   const headerRaw = (parts[0] || '').trim();
 
   const headerLines = headerRaw
@@ -411,21 +430,31 @@ function parseResumeIntoSections(
     .map((l) => l.trim())
     .filter(Boolean);
 
-  let name = 'CANDIDATE NAME';
-  let remainingHeader = headerLines.join(' ');
+  let name = headerLines[0] || 'CANDIDATE NAME';
+  let remainingHeaderLines = headerLines.slice(1);
 
-  const upperNameMatch = remainingHeader.match(/^([A-Z]{2,}(?:\s+[A-Z]{1,}){1,3})\b/);
-  if (upperNameMatch) {
-    name = upperNameMatch[1].trim();
-    remainingHeader = remainingHeader.slice(upperNameMatch[0].length).trim();
-  } else if (headerLines[0]) {
-    name = headerLines[0].slice(0, 40);
-    remainingHeader = headerLines.slice(1).join(' ');
+  if (headerLines.length === 1) {
+    const upperNameMatch = headerLines[0].match(/^([A-Z]{2,}(?:\s+[A-Z]{1,}){1,3})\b/);
+    if (upperNameMatch) {
+      name = upperNameMatch[1].trim();
+      const rest = headerLines[0].slice(upperNameMatch[0].length).trim();
+      remainingHeaderLines = rest ? [rest] : [];
+    }
   }
 
+  const remainingHeader = remainingHeaderLines.join(' | ');
   const contactItems: string[] = [];
-  const githubMatch = remainingHeader.match(/github\.com\/[A-Za-z0-9_-]+/i);
-  if (githubMatch) contactItems.push(githubMatch[0]);
+
+  const cityLine = remainingHeaderLines.find(
+    (l) =>
+      /,/.test(l) &&
+      !/@/.test(l) &&
+      !/http|github|linkedin/i.test(l) &&
+      l.length <= 48
+  );
+  if (cityLine) {
+    contactItems.push(cityLine.replace(/Reg\.?\s*No\.?:.*$/i, '').trim());
+  }
 
   const emailMatch = remainingHeader.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
   if (emailMatch) contactItems.push(emailMatch[0]);
@@ -433,12 +462,8 @@ function parseResumeIntoSections(
   const phoneMatch = remainingHeader.match(/\+?\d[\d\s-]{8,14}\d/);
   if (phoneMatch) contactItems.push(phoneMatch[0].trim());
 
-  const locationMatch = remainingHeader.match(
-    /(Tuticorin[^|•\n]*|Bhopal[^|•\n]*|123 Anywhere[^|•\n]*)/i
-  );
-  if (locationMatch) {
-    contactItems.unshift(locationMatch[1].replace(/Reg\.?\s*No\.?:.*$/i, '').trim());
-  }
+  const githubMatch = remainingHeader.match(/github\.com\/[A-Za-z0-9_-]+/i);
+  if (githubMatch) contactItems.push(githubMatch[0]);
 
   const regMatch = remainingHeader.match(/Reg\.?\s*No\.?:\s*[A-Z0-9]+/i);
   if (regMatch) contactItems.push(regMatch[0].trim());
@@ -448,7 +473,7 @@ function parseResumeIntoSections(
       .split('|')
       .map((s) => s.trim())
       .filter((s) => s && !s.startsWith('['))
-      .slice(0, 3)
+      .slice(0, 4)
       .forEach((s) => contactItems.push(s));
   }
 
@@ -461,7 +486,9 @@ function parseResumeIntoSections(
     const body = chunk.slice(firstNewline + 1).trim();
     const title = normalizeSectionHeading(rawTitle) || rawTitle.toUpperCase();
     const items = splitParagraphIntoCleanLines(title, body);
-    sections.push({ title, items });
+    if (items.length > 0) {
+      sections.push({ title, items });
+    }
   }
 
   return {
@@ -470,6 +497,19 @@ function parseResumeIntoSections(
     contactItems: contactItems.slice(0, 4),
     sections,
   };
+}
+
+function isProjectOrRoleHeader(line: string): boolean {
+  if (/^[•\-*]\s+/.test(line)) return false;
+  if (line.includes(':') && line.length > 45) return false;
+  return (
+    /\s+—\s+/.test(line) ||
+    /\((Hackathon|Team Project)\)/i.test(line) ||
+    /(Private Limited|University|Institute of Technology|Club)/i.test(line) ||
+    /^(ReaperSeal FraudNet|RoleFit|EPICS Project|Edge AI Voice Assistant|Skin Disease Prediction|AI-Powered Adaptive)/i.test(
+      line
+    )
+  );
 }
 
 function escapeHtml(value: string): string {
@@ -502,7 +542,7 @@ function buildLatexSource(structured: ParsedResumeStructure): string {
   const sectionBlocks = structured.sections
     .map((sec) => {
       if (sec.title.includes('SKILL')) {
-        const skillsList = sec.items.map((s) => escapeLatex(s)).join(', ');
+        const skillsList = sec.items.map((s) => escapeLatex(s)).join('\n\n');
         return `\\section*{${escapeLatex(sec.title)}}\n${skillsList}\n`;
       }
 
@@ -567,15 +607,27 @@ ${sectionBlocks}
 `;
 }
 
-function isProjectOrRoleHeader(line: string): boolean {
-  return (
-    /^(ReaperSeal FraudNet|RoleFit|EPICS Project|VIT Bhopal University)/i.test(line) ||
-    (/\s+—\s+/.test(line) && !line.startsWith('•'))
-  );
-}
-
 function renderSectionBodyHtml(sec: StructuredSection): string {
   if (sec.title.includes('SKILL')) {
+    const hasCategories = sec.items.some((s) => s.includes(':'));
+    if (hasCategories) {
+      return sec.items
+        .map((line) => {
+          const colonIdx = line.indexOf(':');
+          if (colonIdx !== -1) {
+            const cat = line.slice(0, colonIdx).trim();
+            const rest = line.slice(colonIdx + 1).trim();
+            return `<div style="font-size:9.8px;line-height:1.42;color:#1e293b;margin:2px 0;"><strong>${escapeHtml(
+              cat
+            )}:</strong> ${escapeHtml(rest)}</div>`;
+          }
+          return `<div style="font-size:9.8px;line-height:1.42;color:#1e293b;margin:2px 0;">${escapeHtml(
+            line
+          )}</div>`;
+        })
+        .join('');
+    }
+
     return `
       <div style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px 18px;font-size:9.8px;color:#1e293b;margin-top:4px;">
         ${sec.items
@@ -685,7 +737,6 @@ export function TailoredResumeBuilder({
     setHighlightedSkills([]);
   }, [resumeText, jdText, initialScore, results]);
 
-  // Body scroll lock, ResizeObserver scaling, and keyboard shortcuts for Full Preview
   useEffect(() => {
     if (!isFullPreviewOpen) return;
 
@@ -872,7 +923,7 @@ export function TailoredResumeBuilder({
         size: A4 portrait;
         margin: 0;
       }
-      * {
+      *, *::before, *::after {
         box-sizing: border-box;
         -webkit-print-color-adjust: exact;
         print-color-adjust: exact;
@@ -1073,6 +1124,68 @@ export function TailoredResumeBuilder({
     return highlightedSkills.includes(skill.trim().toLowerCase());
   };
 
+  const renderSkillBlock = (items: string[], isFullModal: boolean) => {
+    const hasCategories = items.some((s) => s.includes(':'));
+    if (hasCategories) {
+      return (
+        <div
+          className={`mt-1.5 space-y-1 text-slate-800 ${
+            isFullModal ? 'text-[11px]' : 'text-[10px]'
+          }`}
+        >
+          {items.map((line, idx) => {
+            const colonIdx = line.indexOf(':');
+            const skillHit = !isFullModal && isSkillHighlighted(line);
+            if (colonIdx !== -1) {
+              const cat = line.slice(0, colonIdx).trim();
+              const rest = line.slice(colonIdx + 1).trim();
+              return (
+                <div
+                  key={idx}
+                  className={
+                    skillHit
+                      ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
+                      : ''
+                  }
+                >
+                  <strong className="font-semibold text-slate-900">{cat}:</strong>{' '}
+                  {rest}
+                </div>
+              );
+            }
+            return <div key={idx}>{line}</div>;
+          })}
+        </div>
+      );
+    }
+
+    return (
+      <div
+        className={`mt-1.5 grid gap-x-4 gap-y-1 text-slate-800 ${
+          isFullModal
+            ? 'grid-cols-3 text-[11px]'
+            : 'grid-cols-2 text-[10px] sm:grid-cols-3'
+        }`}
+      >
+        {items.map((skill, idx) => {
+          const skillHit = !isFullModal && isSkillHighlighted(skill);
+          return (
+            <div
+              key={idx}
+              className={
+                skillHit
+                  ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
+                  : ''
+              }
+            >
+              • {skill}
+            </div>
+          );
+        })}
+      </div>
+    );
+  };
+
   const renderA4SheetContent = (isFullModal: boolean) => {
     const skillItems =
       structured.sections.find((s) => s.title.includes('SKILL'))?.items.slice(0, 14) || [];
@@ -1140,29 +1253,7 @@ export function TailoredResumeBuilder({
                   {sec.title}
                 </div>
                 {sec.title.includes('SKILL') ? (
-                  <div
-                    className={`mt-1.5 grid gap-x-4 gap-y-1 text-slate-800 ${
-                      isFullModal
-                        ? 'grid-cols-3 text-[11px]'
-                        : 'grid-cols-2 text-[10px] sm:grid-cols-3'
-                    }`}
-                  >
-                    {sec.items.map((skill, idx) => {
-                      const skillHit = !isFullModal && isSkillHighlighted(skill);
-                      return (
-                        <div
-                          key={idx}
-                          className={
-                            skillHit
-                              ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
-                              : ''
-                          }
-                        >
-                          • {skill}
-                        </div>
-                      );
-                    })}
-                  </div>
+                  renderSkillBlock(sec.items, isFullModal)
                 ) : (
                   <div
                     className={`mt-1.5 space-y-1.5 text-slate-800 ${
@@ -1260,29 +1351,7 @@ export function TailoredResumeBuilder({
                 {sec.title}
               </div>
               {sec.title.includes('SKILL') ? (
-                <div
-                  className={`mt-1.5 grid gap-x-4 gap-y-1 text-slate-800 ${
-                    isFullModal
-                      ? 'grid-cols-3 text-[11px]'
-                      : 'grid-cols-2 text-[10px] sm:grid-cols-3'
-                  }`}
-                >
-                  {sec.items.map((skill, idx) => {
-                    const skillHit = !isFullModal && isSkillHighlighted(skill);
-                    return (
-                      <div
-                        key={idx}
-                        className={
-                          skillHit
-                            ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
-                            : ''
-                        }
-                      >
-                        • {skill}
-                      </div>
-                    );
-                  })}
-                </div>
+                renderSkillBlock(sec.items, isFullModal)
               ) : (
                 <div
                   className={`mt-1.5 space-y-1.5 text-slate-800 ${
@@ -1317,7 +1386,6 @@ export function TailoredResumeBuilder({
     );
   };
 
-  // Accurate inner width calculation accounting for stage padding so sheet stays dead-center
   const horizontalStagePadding = stageWidth < 640 ? 32 : 96;
   const fitToViewportScale = Math.min(
     1,
@@ -1768,7 +1836,6 @@ export function TailoredResumeBuilder({
               className="shrink-0 border-b border-[#263345] bg-[#0F1722] px-3 py-2.5 sm:px-6"
             >
               <div className="flex items-center justify-between gap-2">
-                {/* Left: Title, Fit & 1-Page Gauge */}
                 <div className="flex min-w-0 flex-wrap items-center gap-2">
                   <span className="font-editorial text-base font-normal text-[#F3F4F6] sm:text-lg">
                     A4 sheet preview
@@ -1791,7 +1858,6 @@ export function TailoredResumeBuilder({
                   )}
                 </div>
 
-                {/* Right: Zoom, PDF Export & High-Visibility Close Button */}
                 <div className="flex shrink-0 items-center gap-2">
                   <div className="hidden items-center border border-[#263345] bg-[#131C26] sm:flex">
                     <button
@@ -1843,7 +1909,6 @@ export function TailoredResumeBuilder({
                 </div>
               </div>
 
-              {/* Second Row: Template Switcher & Mobile Zoom */}
               <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#263345]/70 pt-2">
                 <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
                   {RESUME_TEMPLATES.map((tpl) => {
@@ -1865,7 +1930,6 @@ export function TailoredResumeBuilder({
                   })}
                 </div>
 
-                {/* Mobile Zoom & Shortcut Hint */}
                 <div className="flex items-center gap-2">
                   <div className="flex items-center border border-[#263345] bg-[#131C26] sm:hidden">
                     <button
@@ -1895,7 +1959,6 @@ export function TailoredResumeBuilder({
               </div>
             </div>
 
-            {/* Dead-Centered Scrollable A4 Stage */}
             <div
               ref={fullStageRef}
               onClick={() => setIsFullPreviewOpen(false)}
@@ -1922,7 +1985,6 @@ export function TailoredResumeBuilder({
                   >
                     {renderA4SheetContent(true)}
 
-                    {/* Visual Page-1 A4 Fold Marker if Content Exceeds 1 Page */}
                     {!fitsSingleA4Page && (
                       <div
                         style={{ top: `${A4_HEIGHT_PX}px` }}
