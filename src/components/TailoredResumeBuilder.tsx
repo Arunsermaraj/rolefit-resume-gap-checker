@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
 import {
   Download,
   Copy,
@@ -691,29 +692,33 @@ export function TailoredResumeBuilder({
     const prevOverflow = document.body.style.overflow;
     document.body.style.overflow = 'hidden';
 
-    if (typeof window !== 'undefined') {
-      setStageWidth(window.innerWidth);
-    }
+    const measureDimensions = () => {
+      if (fullStageRef.current) {
+        setStageWidth(fullStageRef.current.clientWidth);
+      } else if (typeof window !== 'undefined') {
+        setStageWidth(window.innerWidth);
+      }
+      if (fullSheetMeasureRef.current) {
+        setUnscaledSheetHeight(
+          Math.max(A4_HEIGHT_PX, fullSheetMeasureRef.current.offsetHeight)
+        );
+      }
+    };
+
+    measureDimensions();
+    const rafId = window.requestAnimationFrame(measureDimensions);
 
     const stageEl = fullStageRef.current;
     const sheetEl = fullSheetMeasureRef.current;
     let observer: ResizeObserver | null = null;
 
     if (typeof ResizeObserver !== 'undefined') {
-      observer = new ResizeObserver(() => {
-        if (fullStageRef.current) {
-          setStageWidth(fullStageRef.current.clientWidth);
-        }
-        if (fullSheetMeasureRef.current) {
-          setUnscaledSheetHeight(
-            Math.max(A4_HEIGHT_PX, fullSheetMeasureRef.current.offsetHeight)
-          );
-        }
-      });
-
+      observer = new ResizeObserver(measureDimensions);
       if (stageEl) observer.observe(stageEl);
       if (sheetEl) observer.observe(sheetEl);
     }
+
+    window.addEventListener('resize', measureDimensions);
 
     const handleKeyDown = (event: KeyboardEvent) => {
       const tag = (event.target as HTMLElement | null)?.tagName;
@@ -735,8 +740,10 @@ export function TailoredResumeBuilder({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => {
+      window.cancelAnimationFrame(rafId);
       document.body.style.overflow = prevOverflow;
       observer?.disconnect();
+      window.removeEventListener('resize', measureDimensions);
       window.removeEventListener('keydown', handleKeyDown);
     };
   }, [isFullPreviewOpen, selectedTemplate, draftText, targetRole]);
@@ -1310,8 +1317,12 @@ export function TailoredResumeBuilder({
     );
   };
 
-  // Proportional A4 scale calculation for Full Preview across phone, laptop, and Mac
-  const fitToViewportScale = Math.min(1, Math.max(0.35, (stageWidth - 32) / A4_WIDTH_PX));
+  // Accurate inner width calculation accounting for stage padding so sheet stays dead-center
+  const horizontalStagePadding = stageWidth < 640 ? 32 : 96;
+  const fitToViewportScale = Math.min(
+    1,
+    Math.max(0.32, (stageWidth - horizontalStagePadding) / A4_WIDTH_PX)
+  );
   const effectiveScale = Number((fitToViewportScale * (previewZoom / 100)).toFixed(4));
   const scaledOuterWidth = Math.round(A4_WIDTH_PX * effectiveScale);
   const scaledOuterHeight = Math.round(unscaledSheetHeight * effectiveScale);
@@ -1740,185 +1751,195 @@ export function TailoredResumeBuilder({
         </div>
       </div>
 
-      {/* Optimized Full-Screen Proportional A4 Sheet Inspector Modal */}
-      {isFullPreviewOpen && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          aria-label="Full A4 resume preview"
-          onClick={() => setIsFullPreviewOpen(false)}
-          className="fixed inset-0 z-50 flex flex-col bg-[#0B1117]/95 backdrop-blur-xs"
-        >
-          {/* Modal Top Toolbar (Responsive across Phone, Laptop, and Mac) */}
+      {/* Full-Screen Centered A4 Sheet Inspector Modal via Portal */}
+      {isFullPreviewOpen &&
+        typeof document !== 'undefined' &&
+        createPortal(
           <div
-            onClick={(e) => e.stopPropagation()}
-            className="border-b border-[#263345] bg-[#0F1722] px-3 py-2.5 sm:px-6"
-          >
-            <div className="flex flex-wrap items-center justify-between gap-2.5">
-              {/* Left: Title, ATS Fit & 1-Page A4 Fill Indicator */}
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-editorial text-base font-normal text-[#F3F4F6] sm:text-lg">
-                  A4 sheet inspector
-                </span>
-
-                <span className="tabular-metrics border border-[#E2A84B]/40 bg-[#E2A84B]/10 px-2 py-0.5 text-[11px] font-semibold text-[#E2A84B]">
-                  Role fit {updatedScore}%
-                </span>
-
-                {fitsSingleA4Page ? (
-                  <span className="tabular-metrics inline-flex items-center gap-1 border border-[#34D399]/35 bg-[#34D399]/10 px-2 py-0.5 text-[11px] font-medium text-[#34D399]">
-                    <CheckCircle2 className="h-3 w-3" />
-                    Fits 1 A4 page ({Math.min(100, pageFillPercent)}%)
-                  </span>
-                ) : (
-                  <span className="tabular-metrics inline-flex items-center gap-1 border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-2 py-0.5 text-[11px] font-medium text-[#FBBF24]">
-                    <AlertTriangle className="h-3 w-3" />
-                    Overflow ({pageFillPercent}% of 1 page)
-                  </span>
-                )}
-              </div>
-
-              {/* Right: Zoom Controls, Quick Format Exports & Close */}
-              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-                <div className="flex items-center border border-[#263345] bg-[#131C26]">
-                  <button
-                    type="button"
-                    onClick={() => setPreviewZoom((z) => Math.max(70, z - 15))}
-                    aria-label="Zoom out"
-                    title="Zoom out (-)"
-                    className="p-1.5 text-[#94A3B8] transition-colors hover:text-[#F3F4F6]"
-                  >
-                    <ZoomOut className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewZoom(100)}
-                    title="Reset zoom to fit (0)"
-                    className="tabular-metrics px-2 text-xs font-medium text-[#F3F4F6] hover:text-[#E2A84B]"
-                  >
-                    {previewZoom === 100 ? 'Fit' : `${previewZoom}%`}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => setPreviewZoom((z) => Math.min(130, z + 15))}
-                    aria-label="Zoom in"
-                    title="Zoom in (+)"
-                    className="p-1.5 text-[#94A3B8] transition-colors hover:text-[#F3F4F6]"
-                  >
-                    <ZoomIn className="h-3.5 w-3.5" />
-                  </button>
-                </div>
-
-                <button
-                  type="button"
-                  onClick={() => handleDownloadFile('tex')}
-                  className="hidden items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#E2A84B] md:inline-flex"
-                >
-                  <Download className="h-3 w-3 text-[#E2A84B]" />
-                  <span>.tex</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => handleDownloadFile('doc')}
-                  className="hidden items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#E2A84B] md:inline-flex"
-                >
-                  <Download className="h-3 w-3 text-[#E2A84B]" />
-                  <span>.doc</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={handleDownloadResumePdf}
-                  className="inline-flex items-center gap-1.5 bg-[#E2A84B] px-3 py-1.5 text-xs font-semibold text-[#0B1117] transition-colors hover:bg-[#F0B95E]"
-                >
-                  <FileDown className="h-3.5 w-3.5" />
-                  <span>Download PDF</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setIsFullPreviewOpen(false)}
-                  aria-label="Close full preview"
-                  title="Close (Esc)"
-                  className="inline-flex items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#E2A84B] hover:text-[#F3F4F6]"
-                >
-                  <X className="h-3.5 w-3.5" />
-                  <span className="hidden sm:inline">Close</span>
-                </button>
-              </div>
-            </div>
-
-            {/* Second Bar: Responsive Template Switcher (Accessible on Phones, Laptops & Macs) */}
-            <div className="mt-2 flex items-center justify-between gap-3 border-t border-[#263345]/70 pt-2">
-              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
-                {RESUME_TEMPLATES.map((tpl) => {
-                  const isSelected = tpl.id === selectedTemplate;
-                  return (
-                    <button
-                      key={tpl.id}
-                      type="button"
-                      onClick={() => setSelectedTemplate(tpl.id)}
-                      className={`shrink-0 px-2.5 py-1 text-[11px] transition-colors ${
-                        isSelected
-                          ? 'bg-[#E2A84B] font-semibold text-[#0B1117]'
-                          : 'border border-[#263345] bg-[#131C26] text-[#94A3B8] hover:text-[#F3F4F6]'
-                      }`}
-                    >
-                      {tpl.name}
-                    </button>
-                  );
-                })}
-              </div>
-
-              <span className="hidden text-[11px] text-[#94A3B8] lg:inline">
-                Shortcuts: + / - zoom • 0 fit • Esc close
-              </span>
-            </div>
-          </div>
-
-          {/* Scrollable Proportional A4 Canvas Stage */}
-          <div
-            ref={fullStageRef}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Full A4 resume preview"
             onClick={() => setIsFullPreviewOpen(false)}
-            className="flex-1 overflow-auto p-4 sm:p-8"
+            className="fixed inset-0 z-[9999] flex flex-col bg-[#0B1117]/95 backdrop-blur-xs"
           >
+            {/* Pinned Top Toolbar with Prominent Close Button */}
             <div
               onClick={(e) => e.stopPropagation()}
-              style={{
-                width: `${scaledOuterWidth}px`,
-                height: `${scaledOuterHeight}px`,
-              }}
-              className="animate-atelier-in relative mx-auto shadow-2xl"
+              className="shrink-0 border-b border-[#263345] bg-[#0F1722] px-3 py-2.5 sm:px-6"
             >
-              <div
-                ref={fullSheetMeasureRef}
-                style={{
-                  width: `${A4_WIDTH_PX}px`,
-                  minHeight: `${A4_HEIGHT_PX}px`,
-                  transform: `scale(${effectiveScale})`,
-                  transformOrigin: 'top left',
-                }}
-                className="relative border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900"
-              >
-                {renderA4SheetContent(true)}
+              <div className="flex items-center justify-between gap-2">
+                {/* Left: Title, Fit & 1-Page Gauge */}
+                <div className="flex min-w-0 flex-wrap items-center gap-2">
+                  <span className="font-editorial text-base font-normal text-[#F3F4F6] sm:text-lg">
+                    A4 sheet preview
+                  </span>
 
-                {/* Visual Page-1 A4 Fold Marker if Content Exceeds 1 Page */}
-                {!fitsSingleA4Page && (
-                  <div
-                    style={{ top: `${A4_HEIGHT_PX}px` }}
-                    className="pointer-events-none absolute right-0 left-0 flex items-center justify-center border-t-2 border-dashed border-amber-600/80"
-                  >
-                    <span className="-mt-2.5 bg-amber-100 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-900 uppercase">
-                      Page 1 A4 boundary (210 × 297 mm)
+                  <span className="tabular-metrics border border-[#E2A84B]/40 bg-[#E2A84B]/10 px-2 py-0.5 text-[11px] font-semibold text-[#E2A84B]">
+                    Fit {updatedScore}%
+                  </span>
+
+                  {fitsSingleA4Page ? (
+                    <span className="tabular-metrics hidden items-center gap-1 border border-[#34D399]/35 bg-[#34D399]/10 px-2 py-0.5 text-[11px] font-medium text-[#34D399] sm:inline-flex">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Fits 1 A4 page ({Math.min(100, pageFillPercent)}%)
                     </span>
+                  ) : (
+                    <span className="tabular-metrics hidden items-center gap-1 border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-2 py-0.5 text-[11px] font-medium text-[#FBBF24] sm:inline-flex">
+                      <AlertTriangle className="h-3 w-3" />
+                      Overflow ({pageFillPercent}% of 1 page)
+                    </span>
+                  )}
+                </div>
+
+                {/* Right: Zoom, PDF Export & High-Visibility Close Button */}
+                <div className="flex shrink-0 items-center gap-2">
+                  <div className="hidden items-center border border-[#263345] bg-[#131C26] sm:flex">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewZoom((z) => Math.max(70, z - 15))}
+                      aria-label="Zoom out"
+                      title="Zoom out (-)"
+                      className="p-1.5 text-[#94A3B8] transition-colors hover:text-[#F3F4F6]"
+                    >
+                      <ZoomOut className="h-3.5 w-3.5" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewZoom(100)}
+                      title="Reset zoom to fit (0)"
+                      className="tabular-metrics px-2 text-xs font-medium text-[#F3F4F6] hover:text-[#E2A84B]"
+                    >
+                      {previewZoom === 100 ? 'Fit' : `${previewZoom}%`}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewZoom((z) => Math.min(130, z + 15))}
+                      aria-label="Zoom in"
+                      title="Zoom in (+)"
+                      className="p-1.5 text-[#94A3B8] transition-colors hover:text-[#F3F4F6]"
+                    >
+                      <ZoomIn className="h-3.5 w-3.5" />
+                    </button>
                   </div>
-                )}
+
+                  <button
+                    type="button"
+                    onClick={handleDownloadResumePdf}
+                    className="inline-flex items-center gap-1.5 bg-[#E2A84B] px-3 py-1.5 text-xs font-semibold text-[#0B1117] transition-colors hover:bg-[#F0B95E]"
+                  >
+                    <FileDown className="h-3.5 w-3.5" />
+                    <span>PDF</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => setIsFullPreviewOpen(false)}
+                    aria-label="Close full preview"
+                    className="inline-flex items-center gap-1.5 border border-[#FB7185]/60 bg-[#FB7185]/15 px-3 py-1.5 text-xs font-semibold text-[#FDA4AF] transition-colors hover:bg-[#FB7185] hover:text-[#0B1117]"
+                  >
+                    <X className="h-4 w-4" />
+                    <span>Close</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Second Row: Template Switcher & Mobile Zoom */}
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[#263345]/70 pt-2">
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  {RESUME_TEMPLATES.map((tpl) => {
+                    const isSelected = tpl.id === selectedTemplate;
+                    return (
+                      <button
+                        key={tpl.id}
+                        type="button"
+                        onClick={() => setSelectedTemplate(tpl.id)}
+                        className={`shrink-0 px-2.5 py-1 text-[11px] transition-colors ${
+                          isSelected
+                            ? 'bg-[#E2A84B] font-semibold text-[#0B1117]'
+                            : 'border border-[#263345] bg-[#131C26] text-[#94A3B8] hover:text-[#F3F4F6]'
+                        }`}
+                      >
+                        {tpl.name}
+                      </button>
+                    );
+                  })}
+                </div>
+
+                {/* Mobile Zoom & Shortcut Hint */}
+                <div className="flex items-center gap-2">
+                  <div className="flex items-center border border-[#263345] bg-[#131C26] sm:hidden">
+                    <button
+                      type="button"
+                      onClick={() => setPreviewZoom((z) => Math.max(70, z - 15))}
+                      aria-label="Zoom out"
+                      className="p-1 text-[#94A3B8]"
+                    >
+                      <ZoomOut className="h-3 w-3" />
+                    </button>
+                    <span className="tabular-metrics px-1.5 text-[11px] text-[#F3F4F6]">
+                      {previewZoom === 100 ? 'Fit' : `${previewZoom}%`}
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => setPreviewZoom((z) => Math.min(130, z + 15))}
+                      aria-label="Zoom in"
+                      className="p-1 text-[#94A3B8]"
+                    >
+                      <ZoomIn className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <span className="hidden text-[11px] text-[#94A3B8] lg:inline">
+                    Esc to close • + / - to zoom
+                  </span>
+                </div>
               </div>
             </div>
-          </div>
-        </div>
-      )}
+
+            {/* Dead-Centered Scrollable A4 Stage */}
+            <div
+              ref={fullStageRef}
+              onClick={() => setIsFullPreviewOpen(false)}
+              className="flex-1 overflow-auto p-4 sm:p-8"
+            >
+              <div className="flex min-h-full min-w-full items-start justify-center">
+                <div
+                  onClick={(e) => e.stopPropagation()}
+                  style={{
+                    width: `${scaledOuterWidth}px`,
+                    height: `${scaledOuterHeight}px`,
+                  }}
+                  className="animate-atelier-in relative shrink-0 shadow-2xl"
+                >
+                  <div
+                    ref={fullSheetMeasureRef}
+                    style={{
+                      width: `${A4_WIDTH_PX}px`,
+                      minHeight: `${A4_HEIGHT_PX}px`,
+                      transform: `scale(${effectiveScale})`,
+                      transformOrigin: 'top left',
+                    }}
+                    className="relative border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900"
+                  >
+                    {renderA4SheetContent(true)}
+
+                    {/* Visual Page-1 A4 Fold Marker if Content Exceeds 1 Page */}
+                    {!fitsSingleA4Page && (
+                      <div
+                        style={{ top: `${A4_HEIGHT_PX}px` }}
+                        className="pointer-events-none absolute right-0 left-0 flex items-center justify-center border-t-2 border-dashed border-amber-600/80"
+                      >
+                        <span className="-mt-2.5 bg-amber-100 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-900 uppercase">
+                          Page 1 A4 boundary (210 × 297 mm)
+                        </span>
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>,
+          document.body
+        )}
     </section>
   );
 }
