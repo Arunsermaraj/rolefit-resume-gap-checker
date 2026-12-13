@@ -2,6 +2,7 @@
 
 import { useState } from 'react';
 import { Check, FileText, Plus, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
+import { BrandLogo } from './BrandLogo';
 
 interface LandingHeroProps {
   onStart: (targetSection?: string) => void;
@@ -16,25 +17,13 @@ export function LandingHero({
 
   return (
     <div className="min-h-screen bg-[#0B1117] text-[#F3F4F6]">
-      {/* Top Navigation Bar */}
+      {/* Top Navigation Bar with RoleFit Atelier Studio Logo */}
       <header className="border-b border-[#263345] bg-[#0B1117]/90 backdrop-blur-xs">
-        <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
-          <div className="flex items-center gap-3">
-            <span className="inline-flex h-8 w-8 items-center justify-center border border-[#E2A84B]/50 bg-[#131C26] font-editorial text-sm font-semibold text-[#E2A84B]">
-              RF
-            </span>
-            <div>
-              <span className="text-base font-semibold tracking-tight text-[#F3F4F6]">
-                RoleFit
-              </span>
-              <span className="ml-2 hidden text-xs text-[#94A3B8] sm:inline">
-                Atelier Edition
-              </span>
-            </div>
-          </div>
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-3.5">
+          <BrandLogo variant="sidebar" />
 
           <div className="flex items-center gap-2 border border-[#263345] bg-[#131C26] px-3 py-1.5 text-xs text-[#94A3B8]">
-            <ShieldCheck className="h-3.5 w-3.5 text-[#34D399]" />
+            <ShieldCheck className="h-3.5 w-3.5 shrink-0 text-[#34D399]" />
             <span>100% browser-local privacy</span>
           </div>
         </div>
