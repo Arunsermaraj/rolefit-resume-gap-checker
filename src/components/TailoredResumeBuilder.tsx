@@ -15,6 +15,9 @@ import {
   X,
   ZoomIn,
   ZoomOut,
+  Maximize2,
+  CheckCircle2,
+  AlertTriangle,
 } from 'lucide-react';
 import bulletTemplates from '@/data/bulletTemplates.json';
 import { analyzeGap, type KeywordResult } from '@/lib/nlpEngine';
@@ -45,6 +48,9 @@ interface ParsedResumeStructure {
   contactItems: string[];
   sections: StructuredSection[];
 }
+
+const A4_WIDTH_PX = 794;
+const A4_HEIGHT_PX = 1123;
 
 export const RESUME_TEMPLATES: {
   id: ResumeTemplateId;
@@ -618,6 +624,9 @@ export function TailoredResumeBuilder({
   onRegisterPdfExporter,
 }: TailoredResumeBuilderProps) {
   const previewScrollRef = useRef<HTMLDivElement | null>(null);
+  const fullStageRef = useRef<HTMLDivElement | null>(null);
+  const fullSheetMeasureRef = useRef<HTMLDivElement | null>(null);
+
   const [targetRole, setTargetRole] = useState('Target Role');
   const [selectedTemplate, setSelectedTemplate] =
     useState<ResumeTemplateId>('executive_classic');
@@ -630,8 +639,11 @@ export function TailoredResumeBuilder({
   const [remainingMissing, setRemainingMissing] = useState<number>(
     results.filter((r) => r.status === 'missing').length
   );
+
   const [isFullPreviewOpen, setIsFullPreviewOpen] = useState(false);
   const [previewZoom, setPreviewZoom] = useState<number>(100);
+  const [stageWidth, setStageWidth] = useState<number>(1024);
+  const [unscaledSheetHeight, setUnscaledSheetHeight] = useState<number>(A4_HEIGHT_PX);
 
   const missingItems = useMemo(() => {
     return results.filter((r) => r.status === 'missing').slice(0, 6);
@@ -672,16 +684,62 @@ export function TailoredResumeBuilder({
     setHighlightedSkills([]);
   }, [resumeText, jdText, initialScore, results]);
 
+  // Body scroll lock, ResizeObserver scaling, and keyboard shortcuts for Full Preview
   useEffect(() => {
     if (!isFullPreviewOpen) return;
+
+    const prevOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+
+    if (typeof window !== 'undefined') {
+      setStageWidth(window.innerWidth);
+    }
+
+    const stageEl = fullStageRef.current;
+    const sheetEl = fullSheetMeasureRef.current;
+    let observer: ResizeObserver | null = null;
+
+    if (typeof ResizeObserver !== 'undefined') {
+      observer = new ResizeObserver(() => {
+        if (fullStageRef.current) {
+          setStageWidth(fullStageRef.current.clientWidth);
+        }
+        if (fullSheetMeasureRef.current) {
+          setUnscaledSheetHeight(
+            Math.max(A4_HEIGHT_PX, fullSheetMeasureRef.current.offsetHeight)
+          );
+        }
+      });
+
+      if (stageEl) observer.observe(stageEl);
+      if (sheetEl) observer.observe(sheetEl);
+    }
+
     const handleKeyDown = (event: KeyboardEvent) => {
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+
       if (event.key === 'Escape') {
         setIsFullPreviewOpen(false);
+      } else if (event.key === '+' || event.key === '=') {
+        event.preventDefault();
+        setPreviewZoom((z) => Math.min(130, z + 15));
+      } else if (event.key === '-') {
+        event.preventDefault();
+        setPreviewZoom((z) => Math.max(70, z - 15));
+      } else if (event.key === '0') {
+        event.preventDefault();
+        setPreviewZoom(100);
       }
     };
+
     window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isFullPreviewOpen]);
+    return () => {
+      document.body.style.overflow = prevOverflow;
+      observer?.disconnect();
+      window.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [isFullPreviewOpen, selectedTemplate, draftText, targetRole]);
 
   const activeTemplate =
     RESUME_TEMPLATES.find((t) => t.id === selectedTemplate) ||
@@ -1014,29 +1072,33 @@ export function TailoredResumeBuilder({
 
     if (selectedTemplate === 'editorial_split') {
       return (
-        <div className="grid min-h-full grid-cols-12">
+        <div
+          className={`grid grid-cols-12 ${
+            isFullModal ? 'min-h-[1123px]' : 'min-h-full'
+          }`}
+        >
           <div
             className={`col-span-4 border-r-2 border-[#E2A84B] bg-[#0F1722] text-white ${
-              isFullModal ? 'p-6 sm:p-7' : 'p-3 sm:p-4'
+              isFullModal ? 'p-7' : 'p-3 sm:p-4'
             }`}
           >
             <div
               className={`font-editorial font-bold tracking-wide text-white ${
-                isFullModal ? 'text-lg sm:text-xl' : 'text-xs sm:text-sm'
+                isFullModal ? 'text-xl leading-snug' : 'text-xs sm:text-sm'
               }`}
             >
               {structured.name}
             </div>
             <div
-              className={`mt-1 font-bold tracking-wider text-[#E2A84B] uppercase ${
-                isFullModal ? 'text-xs' : 'text-[9px] sm:text-[10px]'
+              className={`mt-1.5 font-bold tracking-wider text-[#E2A84B] uppercase ${
+                isFullModal ? 'text-[11px]' : 'text-[9px] sm:text-[10px]'
               }`}
             >
               {structured.headline}
             </div>
             <div
-              className={`mt-3 space-y-1.5 border-t border-[#263345] pt-3 break-words text-slate-300 ${
-                isFullModal ? 'text-xs' : 'text-[9px] sm:text-[10px]'
+              className={`mt-3.5 space-y-1.5 border-t border-[#263345] pt-3 break-words text-slate-300 ${
+                isFullModal ? 'text-[11px]' : 'text-[9px] sm:text-[10px]'
               }`}
             >
               {structured.contactItems.map((m, idx) => (
@@ -1045,10 +1107,10 @@ export function TailoredResumeBuilder({
             </div>
             {isFullModal && skillItems.length > 0 && (
               <div className="mt-5 border-t border-[#263345] pt-4">
-                <div className="mb-2 text-[11px] font-extrabold tracking-widest text-[#E2A84B] uppercase">
+                <div className="mb-2 text-[10px] font-extrabold tracking-widest text-[#E2A84B] uppercase">
                   Core Stack
                 </div>
-                <div className="space-y-1 text-xs text-slate-200">
+                <div className="space-y-1 text-[11px] text-slate-200">
                   {skillItems.map((s, idx) => (
                     <div key={idx}>• {s}</div>
                   ))}
@@ -1058,22 +1120,24 @@ export function TailoredResumeBuilder({
           </div>
           <div
             className={`col-span-8 space-y-3 ${
-              isFullModal ? 'p-6 sm:p-8' : 'p-3 sm:p-4'
+              isFullModal ? 'p-8' : 'p-3 sm:p-4'
             }`}
           >
             {structured.sections.map((sec) => (
               <div key={sec.title}>
                 <div
                   className={`border-b border-[#E2DDD2] pb-0.5 font-extrabold tracking-widest text-slate-900 uppercase ${
-                    isFullModal ? 'text-xs' : 'text-[10.5px]'
+                    isFullModal ? 'text-[11.5px]' : 'text-[10.5px]'
                   }`}
                 >
                   {sec.title}
                 </div>
                 {sec.title.includes('SKILL') ? (
                   <div
-                    className={`mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-slate-800 sm:grid-cols-3 sm:gap-x-4 ${
-                      isFullModal ? 'text-xs' : 'text-[10px]'
+                    className={`mt-1.5 grid gap-x-4 gap-y-1 text-slate-800 ${
+                      isFullModal
+                        ? 'grid-cols-3 text-[11px]'
+                        : 'grid-cols-2 text-[10px] sm:grid-cols-3'
                     }`}
                   >
                     {sec.items.map((skill, idx) => {
@@ -1094,8 +1158,8 @@ export function TailoredResumeBuilder({
                   </div>
                 ) : (
                   <div
-                    className={`mt-1.5 space-y-1.5 leading-relaxed text-slate-800 ${
-                      isFullModal ? 'text-xs' : 'text-[10.5px] leading-snug'
+                    className={`mt-1.5 space-y-1.5 text-slate-800 ${
+                      isFullModal ? 'text-[11.5px] leading-relaxed' : 'text-[10.5px] leading-snug'
                     }`}
                   >
                     {sec.items.map((line, i) => {
@@ -1127,7 +1191,7 @@ export function TailoredResumeBuilder({
     }
 
     return (
-      <div className={isFullModal ? 'p-6 sm:p-10' : 'p-4 sm:p-6'}>
+      <div className={isFullModal ? 'p-10' : 'p-4 sm:p-6'}>
         <div
           className={
             selectedTemplate === 'atelier_gold'
@@ -1139,14 +1203,14 @@ export function TailoredResumeBuilder({
         >
           <div
             className={`font-extrabold tracking-wide uppercase ${
-              isFullModal ? 'text-2xl sm:text-3xl' : 'text-lg sm:text-xl'
+              isFullModal ? 'text-2xl' : 'text-lg sm:text-xl'
             } ${selectedTemplate === 'executive_classic' ? 'font-editorial' : ''}`}
           >
             {structured.name}
           </div>
           <div
             className={`mt-1 font-bold tracking-wider uppercase ${
-              isFullModal ? 'text-xs sm:text-sm' : 'text-xs'
+              isFullModal ? 'text-xs' : 'text-xs'
             } ${
               selectedTemplate === 'atelier_gold'
                 ? 'text-[#E2A84B]'
@@ -1156,8 +1220,8 @@ export function TailoredResumeBuilder({
             {structured.headline}
           </div>
           <div
-            className={`mt-2 flex flex-wrap gap-3 sm:gap-4 ${
-              isFullModal ? 'text-xs' : 'text-[10px]'
+            className={`mt-2 flex flex-wrap gap-4 ${
+              isFullModal ? 'text-[11px]' : 'text-[10px]'
             } ${
               selectedTemplate === 'executive_classic' ? 'justify-center' : ''
             } ${
@@ -1179,10 +1243,10 @@ export function TailoredResumeBuilder({
                 className={
                   selectedTemplate === 'swiss_grid'
                     ? `border-l-2 border-amber-700 bg-[#F4F1EA] px-2.5 py-1 font-extrabold tracking-widest text-slate-900 uppercase ${
-                        isFullModal ? 'text-xs' : 'text-[10px]'
+                        isFullModal ? 'text-[11px]' : 'text-[10px]'
                       }`
                     : `border-b border-[#E2DDD2] pb-0.5 font-extrabold tracking-widest text-slate-900 uppercase ${
-                        isFullModal ? 'text-xs' : 'text-[10.5px]'
+                        isFullModal ? 'text-[11.5px]' : 'text-[10.5px]'
                       }`
                 }
               >
@@ -1190,8 +1254,10 @@ export function TailoredResumeBuilder({
               </div>
               {sec.title.includes('SKILL') ? (
                 <div
-                  className={`mt-1.5 grid grid-cols-2 gap-x-3 gap-y-1 text-slate-800 sm:grid-cols-3 sm:gap-x-4 ${
-                    isFullModal ? 'text-xs' : 'text-[10px]'
+                  className={`mt-1.5 grid gap-x-4 gap-y-1 text-slate-800 ${
+                    isFullModal
+                      ? 'grid-cols-3 text-[11px]'
+                      : 'grid-cols-2 text-[10px] sm:grid-cols-3'
                   }`}
                 >
                   {sec.items.map((skill, idx) => {
@@ -1213,7 +1279,7 @@ export function TailoredResumeBuilder({
               ) : (
                 <div
                   className={`mt-1.5 space-y-1.5 text-slate-800 ${
-                    isFullModal ? 'text-xs leading-relaxed' : 'text-[10.5px] leading-snug'
+                    isFullModal ? 'text-[11.5px] leading-relaxed' : 'text-[10.5px] leading-snug'
                   }`}
                 >
                   {sec.items.map((line, i) => {
@@ -1243,6 +1309,14 @@ export function TailoredResumeBuilder({
       </div>
     );
   };
+
+  // Proportional A4 scale calculation for Full Preview across phone, laptop, and Mac
+  const fitToViewportScale = Math.min(1, Math.max(0.35, (stageWidth - 32) / A4_WIDTH_PX));
+  const effectiveScale = Number((fitToViewportScale * (previewZoom / 100)).toFixed(4));
+  const scaledOuterWidth = Math.round(A4_WIDTH_PX * effectiveScale);
+  const scaledOuterHeight = Math.round(unscaledSheetHeight * effectiveScale);
+  const pageFillPercent = Math.round((unscaledSheetHeight / A4_HEIGHT_PX) * 100);
+  const fitsSingleA4Page = unscaledSheetHeight <= A4_HEIGHT_PX + 12;
 
   return (
     <section
@@ -1598,7 +1672,7 @@ export function TailoredResumeBuilder({
                   }}
                   className="inline-flex items-center gap-1 border border-[#E2A84B]/50 bg-[#1A2533] px-2.5 py-1 text-[11px] font-semibold text-[#E2A84B] transition-[transform,border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:bg-[#E2A84B] hover:text-[#0B1117] active:scale-[0.985]"
                 >
-                  <Eye className="h-3 w-3" />
+                  <Maximize2 className="h-3 w-3" />
                   <span>Full preview</span>
                 </button>
               </div>
@@ -1606,7 +1680,12 @@ export function TailoredResumeBuilder({
 
             <div
               ref={previewScrollRef}
-              className="h-[380px] overflow-y-auto border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900 shadow-2xl sm:h-[440px]"
+              onClick={() => {
+                setPreviewZoom(100);
+                setIsFullPreviewOpen(true);
+              }}
+              title="Click to inspect full A4 page preview"
+              className="group relative h-[380px] cursor-zoom-in overflow-y-auto border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900 shadow-2xl sm:h-[440px]"
             >
               {renderA4SheetContent(false)}
             </div>
@@ -1661,30 +1740,118 @@ export function TailoredResumeBuilder({
         </div>
       </div>
 
-      {/* Full-Screen A4 Sheet Inspection Modal */}
+      {/* Optimized Full-Screen Proportional A4 Sheet Inspector Modal */}
       {isFullPreviewOpen && (
         <div
           role="dialog"
           aria-modal="true"
           aria-label="Full A4 resume preview"
           onClick={() => setIsFullPreviewOpen(false)}
-          className="fixed inset-0 z-50 flex flex-col bg-[#0B1117]/90 backdrop-blur-xs"
+          className="fixed inset-0 z-50 flex flex-col bg-[#0B1117]/95 backdrop-blur-xs"
         >
-          {/* Modal Top Controls */}
+          {/* Modal Top Toolbar (Responsive across Phone, Laptop, and Mac) */}
           <div
             onClick={(e) => e.stopPropagation()}
-            className="flex flex-wrap items-center justify-between gap-3 border-b border-[#263345] bg-[#0F1722] px-4 py-3 sm:px-6"
+            className="border-b border-[#263345] bg-[#0F1722] px-3 py-2.5 sm:px-6"
           >
-            <div className="flex flex-wrap items-center gap-2.5">
-              <span className="font-editorial text-base font-normal text-[#F3F4F6] sm:text-lg">
-                Full A4 sheet preview
-              </span>
-              <span className="tabular-metrics border border-[#E2A84B]/40 bg-[#E2A84B]/10 px-2 py-0.5 text-xs font-semibold text-[#E2A84B]">
-                Fit {updatedScore}%
-              </span>
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              {/* Left: Title, ATS Fit & 1-Page A4 Fill Indicator */}
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-editorial text-base font-normal text-[#F3F4F6] sm:text-lg">
+                  A4 sheet inspector
+                </span>
 
-              {/* Quick Template Switcher inside Full Preview */}
-              <div className="hidden items-center border border-[#263345] bg-[#131C26] p-0.5 md:flex">
+                <span className="tabular-metrics border border-[#E2A84B]/40 bg-[#E2A84B]/10 px-2 py-0.5 text-[11px] font-semibold text-[#E2A84B]">
+                  Role fit {updatedScore}%
+                </span>
+
+                {fitsSingleA4Page ? (
+                  <span className="tabular-metrics inline-flex items-center gap-1 border border-[#34D399]/35 bg-[#34D399]/10 px-2 py-0.5 text-[11px] font-medium text-[#34D399]">
+                    <CheckCircle2 className="h-3 w-3" />
+                    Fits 1 A4 page ({Math.min(100, pageFillPercent)}%)
+                  </span>
+                ) : (
+                  <span className="tabular-metrics inline-flex items-center gap-1 border border-[#FBBF24]/40 bg-[#FBBF24]/10 px-2 py-0.5 text-[11px] font-medium text-[#FBBF24]">
+                    <AlertTriangle className="h-3 w-3" />
+                    Overflow ({pageFillPercent}% of 1 page)
+                  </span>
+                )}
+              </div>
+
+              {/* Right: Zoom Controls, Quick Format Exports & Close */}
+              <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                <div className="flex items-center border border-[#263345] bg-[#131C26]">
+                  <button
+                    type="button"
+                    onClick={() => setPreviewZoom((z) => Math.max(70, z - 15))}
+                    aria-label="Zoom out"
+                    title="Zoom out (-)"
+                    className="p-1.5 text-[#94A3B8] transition-colors hover:text-[#F3F4F6]"
+                  >
+                    <ZoomOut className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewZoom(100)}
+                    title="Reset zoom to fit (0)"
+                    className="tabular-metrics px-2 text-xs font-medium text-[#F3F4F6] hover:text-[#E2A84B]"
+                  >
+                    {previewZoom === 100 ? 'Fit' : `${previewZoom}%`}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewZoom((z) => Math.min(130, z + 15))}
+                    aria-label="Zoom in"
+                    title="Zoom in (+)"
+                    className="p-1.5 text-[#94A3B8] transition-colors hover:text-[#F3F4F6]"
+                  >
+                    <ZoomIn className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleDownloadFile('tex')}
+                  className="hidden items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#E2A84B] md:inline-flex"
+                >
+                  <Download className="h-3 w-3 text-[#E2A84B]" />
+                  <span>.tex</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleDownloadFile('doc')}
+                  className="hidden items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#F3F4F6] transition-colors hover:border-[#E2A84B] md:inline-flex"
+                >
+                  <Download className="h-3 w-3 text-[#E2A84B]" />
+                  <span>.doc</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleDownloadResumePdf}
+                  className="inline-flex items-center gap-1.5 bg-[#E2A84B] px-3 py-1.5 text-xs font-semibold text-[#0B1117] transition-colors hover:bg-[#F0B95E]"
+                >
+                  <FileDown className="h-3.5 w-3.5" />
+                  <span>Download PDF</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setIsFullPreviewOpen(false)}
+                  aria-label="Close full preview"
+                  title="Close (Esc)"
+                  className="inline-flex items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#E2A84B] hover:text-[#F3F4F6]"
+                >
+                  <X className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Close</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Second Bar: Responsive Template Switcher (Accessible on Phones, Laptops & Macs) */}
+            <div className="mt-2 flex items-center justify-between gap-3 border-t border-[#263345]/70 pt-2">
+              <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
                 {RESUME_TEMPLATES.map((tpl) => {
                   const isSelected = tpl.id === selectedTemplate;
                   return (
@@ -1692,10 +1859,10 @@ export function TailoredResumeBuilder({
                       key={tpl.id}
                       type="button"
                       onClick={() => setSelectedTemplate(tpl.id)}
-                      className={`px-2.5 py-1 text-[11px] transition-colors ${
+                      className={`shrink-0 px-2.5 py-1 text-[11px] transition-colors ${
                         isSelected
                           ? 'bg-[#E2A84B] font-semibold text-[#0B1117]'
-                          : 'text-[#94A3B8] hover:text-[#F3F4F6]'
+                          : 'border border-[#263345] bg-[#131C26] text-[#94A3B8] hover:text-[#F3F4F6]'
                       }`}
                     >
                       {tpl.name}
@@ -1703,66 +1870,51 @@ export function TailoredResumeBuilder({
                   );
                 })}
               </div>
-            </div>
 
-            <div className="flex items-center gap-2">
-              {/* Zoom Controls */}
-              <div className="hidden items-center border border-[#263345] bg-[#131C26] sm:flex">
-                <button
-                  type="button"
-                  onClick={() => setPreviewZoom((z) => Math.max(85, z - 15))}
-                  aria-label="Zoom out"
-                  className="p-1.5 text-[#94A3B8] hover:text-[#F3F4F6]"
-                >
-                  <ZoomOut className="h-3.5 w-3.5" />
-                </button>
-                <span className="tabular-metrics px-2 text-xs font-medium text-[#F3F4F6]">
-                  {previewZoom}%
-                </span>
-                <button
-                  type="button"
-                  onClick={() => setPreviewZoom((z) => Math.min(130, z + 15))}
-                  aria-label="Zoom in"
-                  className="p-1.5 text-[#94A3B8] hover:text-[#F3F4F6]"
-                >
-                  <ZoomIn className="h-3.5 w-3.5" />
-                </button>
-              </div>
-
-              <button
-                type="button"
-                onClick={handleDownloadResumePdf}
-                className="inline-flex items-center gap-1.5 bg-[#E2A84B] px-3.5 py-1.5 text-xs font-semibold text-[#0B1117] transition-colors hover:bg-[#F0B95E]"
-              >
-                <FileDown className="h-3.5 w-3.5" />
-                <span>Download PDF</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={() => setIsFullPreviewOpen(false)}
-                aria-label="Close full preview"
-                className="inline-flex items-center gap-1 border border-[#263345] bg-[#131C26] px-2.5 py-1.5 text-xs font-medium text-[#94A3B8] hover:border-[#E2A84B] hover:text-[#F3F4F6]"
-              >
-                <X className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Close</span>
-              </button>
+              <span className="hidden text-[11px] text-[#94A3B8] lg:inline">
+                Shortcuts: + / - zoom • 0 fit • Esc close
+              </span>
             </div>
           </div>
 
-          {/* Centered Full-Page Archival Ivory Sheet */}
+          {/* Scrollable Proportional A4 Canvas Stage */}
           <div
+            ref={fullStageRef}
             onClick={() => setIsFullPreviewOpen(false)}
-            className="flex-1 overflow-y-auto p-3 sm:p-8"
+            className="flex-1 overflow-auto p-4 sm:p-8"
           >
             <div
               onClick={(e) => e.stopPropagation()}
               style={{
-                maxWidth: `${Math.round((794 * previewZoom) / 100)}px`,
+                width: `${scaledOuterWidth}px`,
+                height: `${scaledOuterHeight}px`,
               }}
-              className="animate-atelier-in mx-auto min-h-[960px] w-full border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900 shadow-2xl"
+              className="animate-atelier-in relative mx-auto shadow-2xl"
             >
-              {renderA4SheetContent(true)}
+              <div
+                ref={fullSheetMeasureRef}
+                style={{
+                  width: `${A4_WIDTH_PX}px`,
+                  minHeight: `${A4_HEIGHT_PX}px`,
+                  transform: `scale(${effectiveScale})`,
+                  transformOrigin: 'top left',
+                }}
+                className="relative border border-[#E2DDD2] bg-[#FDFCF9] text-slate-900"
+              >
+                {renderA4SheetContent(true)}
+
+                {/* Visual Page-1 A4 Fold Marker if Content Exceeds 1 Page */}
+                {!fitsSingleA4Page && (
+                  <div
+                    style={{ top: `${A4_HEIGHT_PX}px` }}
+                    className="pointer-events-none absolute right-0 left-0 flex items-center justify-center border-t-2 border-dashed border-amber-600/80"
+                  >
+                    <span className="-mt-2.5 bg-amber-100 px-2 py-0.5 text-[10px] font-bold tracking-wider text-amber-900 uppercase">
+                      Page 1 A4 boundary (210 × 297 mm)
+                    </span>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         </div>
