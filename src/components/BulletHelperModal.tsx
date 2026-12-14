@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { X, Copy, Check, Sparkles } from 'lucide-react';
 import bulletTemplates from '@/data/bulletTemplates.json';
 import type { KeywordResult } from '@/lib/nlpEngine';
@@ -38,15 +38,42 @@ export function BulletHelperModal({
   onClose,
 }: BulletHelperModalProps) {
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const closeButtonRef = useRef<HTMLButtonElement | null>(null);
 
+  // The parent gives this dialog a key per term, so copiedIndex already resets
+  // on open. This effect only handles focus management and keyboard dismissal.
   useEffect(() => {
-    setCopiedIndex(null);
     if (!selectedTerm) return;
+    const previouslyFocused = document.activeElement as HTMLElement | null;
+    closeButtonRef.current?.focus();
+
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
+      if (e.key === 'Escape') {
+        onClose();
+        return;
+      }
+      if (e.key !== 'Tab') return;
+      const focusables = dialogRef.current?.querySelectorAll<HTMLElement>(
+        'button, [href], input, textarea, select, [tabindex]:not([tabindex="-1"])'
+      );
+      if (!focusables || focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
     };
+
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      previouslyFocused?.focus();
+    };
   }, [selectedTerm, onClose]);
 
   if (!selectedTerm) return null;
@@ -56,9 +83,9 @@ export function BulletHelperModal({
   const examples = rawList.map((tpl) =>
     tpl
       .replace(/\{SKILL\}/g, selectedTerm.term)
-      .replace(/\{PROCESS\}/g, 'core production systems')
-      .replace(/\{N\}/g, '3')
-      .replace(/\{X\}/g, '28')
+      .replace(/\{PROCESS\}/g, '[process / system]')
+      .replace(/\{N\}/g, '[N]')
+      .replace(/\{X\}/g, '[X]')
   );
 
   const handleCopy = async (text: string, idx: number) => {
@@ -80,6 +107,7 @@ export function BulletHelperModal({
       className="fixed inset-0 z-50 flex items-center justify-center bg-[#0B1117]/80 p-4 backdrop-blur-xs"
     >
       <div
+        ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
         className="animate-atelier-in w-full max-w-lg border border-[#263345] bg-[#131C26] p-6 shadow-2xl"
       >
@@ -98,6 +126,7 @@ export function BulletHelperModal({
           </div>
 
           <button
+            ref={closeButtonRef}
             type="button"
             onClick={onClose}
             aria-label="Close modal"

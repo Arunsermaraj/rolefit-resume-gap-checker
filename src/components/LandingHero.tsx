@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import Image from 'next/image';
 import { Check, FileText, Plus, RotateCcw, ShieldCheck, Sparkles } from 'lucide-react';
 
 interface LandingHeroProps {
@@ -20,15 +21,20 @@ export function LandingHero({
       <header className="border-b border-[#263345] bg-[#0B1117]/90 backdrop-blur-xs">
         <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
           <div className="flex items-center gap-3">
-            <span className="inline-flex h-8 w-8 items-center justify-center border border-[#E2A84B]/50 bg-[#131C26] font-editorial text-sm font-semibold text-[#E2A84B]">
-              RF
-            </span>
+            <Image
+              src="/brand/rolefit-mark.png"
+              alt=""
+              width={40}
+              height={40}
+              priority
+              className="h-10 w-10 shrink-0 border border-[#E2A84B]/40"
+            />
             <div>
               <span className="text-base font-semibold tracking-tight text-[#F3F4F6]">
                 RoleFit
               </span>
               <span className="ml-2 hidden text-xs text-[#94A3B8] sm:inline">
-                Atelier Edition
+                Atelier Studio
               </span>
             </div>
           </div>
@@ -237,6 +243,31 @@ export function LandingHero({
           </div>
         </div>
       </main>
+
+      {/* Brand footer — full Atelier Studio logo */}
+      <footer className="border-t border-[#263345] bg-[#0F1722]">
+        <div className="mx-auto flex max-w-6xl flex-col items-center gap-5 px-6 py-10 sm:flex-row sm:justify-center sm:gap-10">
+          <Image
+            src="/brand/rolefit-logo.png"
+            alt="RoleFit — Atelier Studio, Resume Alignment Studio"
+            width={180}
+            height={222}
+            className="h-auto w-[132px] border border-[#263345] sm:w-[180px]"
+          />
+          <div className="max-w-xs text-center sm:text-left">
+            <p className="font-editorial text-xl font-normal text-[#F3F4F6]">
+              The atelier standard for resumes.
+            </p>
+            <p className="mt-2 text-xs leading-relaxed text-[#94A3B8]">
+              Evidence-weighted keyword audits and one-page A4 typesetting, composed
+              entirely in your browser.
+            </p>
+            <p className="mt-3 text-[11px] tracking-[0.18em] text-[#E2A84B] uppercase">
+              Private by design · Local by default
+            </p>
+          </div>
+        </div>
+      </footer>
     </div>
   );
 }

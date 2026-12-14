@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { X, Trash2, Clock, History } from 'lucide-react';
 import { LandingHero } from '@/components/LandingHero';
 import { Sidebar } from '@/components/Sidebar';
@@ -10,7 +10,6 @@ import { KeywordMatrix } from '@/components/KeywordMatrix';
 import { AnnotatedPreview } from '@/components/AnnotatedPreview';
 import { TailoredResumeBuilder } from '@/components/TailoredResumeBuilder';
 import { BulletHelperModal } from '@/components/BulletHelperModal';
-import { LiveLoadingScreen } from '@/components/LiveLoadingScreen';
 import { analyzeGap, type GapAnalysisResult, type KeywordResult } from '@/lib/nlpEngine';
 import { ROLE_PRESETS, SAMPLE_RESUME } from '@/lib/sampleData';
 import { ALL_ROLE_PRESETS } from '@/data/allRolePresets';
@@ -29,9 +28,46 @@ interface HistoryEntry {
 
 const HISTORY_STORAGE_KEY = 'rolefit_analysis_history_v1';
 
+/** Validate persisted snapshots so corrupt/old localStorage data cannot crash the UI. */
+function readStoredHistory(): HistoryEntry[] {
+  if (typeof window === 'undefined') return [];
+  try {
+    const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
+    if (!raw) return [];
+    const parsed: unknown = JSON.parse(raw);
+    if (!Array.isArray(parsed)) return [];
+    return parsed
+      .filter((entry): entry is HistoryEntry => {
+        if (!entry || typeof entry !== 'object') return false;
+        const e = entry as Partial<HistoryEntry>;
+        return (
+          typeof e.id === 'string' &&
+          typeof e.timestamp === 'string' &&
+          typeof e.resumeLabel === 'string' &&
+          typeof e.jdLabel === 'string' &&
+          typeof e.score === 'number' &&
+          typeof e.missingCount === 'number' &&
+          typeof e.resumeText === 'string' &&
+          typeof e.jdText === 'string' &&
+          !!e.analysis &&
+          typeof e.analysis.overallScore === 'number' &&
+          Array.isArray(e.analysis.results)
+        );
+      })
+      .slice(0, 8);
+  } catch {
+    return [];
+  }
+}
+
+function makeHistoryId(): string {
+  return typeof crypto !== 'undefined' && 'randomUUID' in crypto
+    ? crypto.randomUUID()
+    : `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export default function HomePage() {
   const [showLanding, setShowLanding] = useState(true);
-  const [loadingMode, setLoadingMode] = useState<'boot' | 'analyzing' | null>(null);
   const [resumeText, setResumeText] = useState('');
   const [resumeFileName, setResumeFileName] = useState<string | undefined>(undefined);
   const [resumeWarning, setResumeWarning] = useState<string | undefined>(undefined);
@@ -44,65 +80,65 @@ export default function HomePage() {
   const [activeSection, setActiveSection] = useState('workspace');
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [resumePdfExporter, setResumePdfExporter] = useState<(() => void) | null>(null);
-  const timerRef = useRef<number | null>(null);
 
   useEffect(() => {
-    try {
-      const raw = window.localStorage.getItem(HISTORY_STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw) as HistoryEntry[];
-        if (Array.isArray(parsed)) {
-          setHistory(parsed);
-        }
-      }
-    } catch {
-      // Ignore storage errors
-    }
-
+    // Read external storage outside the synchronous effect body to avoid a
+    // cascading render on mount (and to keep SSR/client hydration identical).
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (!cancelled) setHistory(readStoredHistory());
+    });
     return () => {
-      if (timerRef.current) {
-        window.clearTimeout(timerRef.current);
-      }
+      cancelled = true;
     };
   }, []);
+
+  const closeBulletModal = useCallback(() => setSelectedGapItem(null), []);
 
   useEffect(() => {
     if (!isHistoryOpen) return;
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') {
+      // Escape should close only the topmost overlay, not both at once.
+      if (event.key === 'Escape' && !selectedGapItem) {
         setIsHistoryOpen(false);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isHistoryOpen]);
+  }, [isHistoryOpen, selectedGapItem]);
 
   const persistHistory = (next: HistoryEntry[]) => {
     setHistory(next);
     try {
       window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(next));
     } catch {
-      // Ignore storage errors
+      // Quota exceeded / storage disabled: retry with fewer snapshots, and
+      // tell the user instead of silently pretending the save succeeded.
+      const trimmed = next.slice(0, 3);
+      try {
+        window.localStorage.setItem(HISTORY_STORAGE_KEY, JSON.stringify(trimmed));
+        setHistory(trimmed);
+      } catch {
+        setStatusMessage(
+          'Could not save snapshots locally — browser storage is full or disabled.'
+        );
+      }
     }
   };
 
   const handleEnterWorkspace = (targetSection = 'workspace') => {
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    setLoadingMode('boot');
-    timerRef.current = window.setTimeout(() => {
-      setLoadingMode(null);
-      setShowLanding(false);
-      setActiveSection(targetSection);
+    // Entering the workspace is an instant local state change; no overlay timer.
+    setShowLanding(false);
+    setActiveSection(targetSection);
 
-      if (targetSection !== 'workspace') {
-        window.requestAnimationFrame(() => {
-          const el = document.getElementById(targetSection);
-          if (el) {
-            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-          }
-        });
-      }
-    }, 380);
+    if (targetSection !== 'workspace') {
+      window.requestAnimationFrame(() => {
+        const el = document.getElementById(targetSection);
+        if (el) {
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      });
+    }
   };
 
   const handleLoadSampleAndEnter = () => {
@@ -164,51 +200,47 @@ export default function HomePage() {
   };
 
   const handleAnalyze = () => {
-    if (timerRef.current) window.clearTimeout(timerRef.current);
-    setLoadingMode('analyzing');
+    // analyzeGap is fully synchronous (<5 ms). Showing a full-screen 420 ms
+    // "analysis" overlay was fake latency on a local, instant operation.
+    const start = performance.now();
+    const result = analyzeGap(resumeText, jdText);
+    const elapsedMs = (performance.now() - start).toFixed(1);
 
-    timerRef.current = window.setTimeout(() => {
-      const start = performance.now();
-      const result = analyzeGap(resumeText, jdText);
-      const elapsedMs = (performance.now() - start).toFixed(1);
+    setAnalysis(result);
+    setSelectedGapItem(null);
+    setActiveSection('ats-score');
+    setStatusMessage(
+      `Analyzed in ${elapsedMs} ms: ${result.overallScore}% fit with ${result.summaryCounts.missing} missing items.`
+    );
 
-      setLoadingMode(null);
-      setAnalysis(result);
-      setSelectedGapItem(null);
-      setActiveSection('ats-score');
-      setStatusMessage(
-        `Analyzed in ${elapsedMs} ms: ${result.overallScore}% fit with ${result.summaryCounts.missing} missing items.`
-      );
+    const presetObj =
+      ROLE_PRESETS.find((p) => p.id === selectedPresetId) ||
+      ALL_ROLE_PRESETS.find((p) => p.id === selectedPresetId);
+    const firstJdLine =
+      jdText
+        .split(/\r?\n/)
+        .map((l) => l.trim())
+        .find(Boolean) || 'Custom role';
+    const entry: HistoryEntry = {
+      id: makeHistoryId(),
+      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+      resumeLabel: resumeFileName || 'Pasted resume',
+      jdLabel: presetObj ? presetObj.label : firstJdLine.slice(0, 36),
+      score: result.overallScore,
+      missingCount: result.summaryCounts.missing,
+      resumeText,
+      jdText,
+      analysis: result,
+    };
 
-      const presetObj =
-        ROLE_PRESETS.find((p) => p.id === selectedPresetId) ||
-        ALL_ROLE_PRESETS.find((p) => p.id === selectedPresetId);
-      const firstJdLine =
-        jdText
-          .split(/\r?\n/)
-          .map((l) => l.trim())
-          .find(Boolean) || 'Custom role';
-      const entry: HistoryEntry = {
-        id: `${Date.now()}`,
-        timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        resumeLabel: resumeFileName || 'Pasted resume',
-        jdLabel: presetObj ? presetObj.label : firstJdLine.slice(0, 36),
-        score: result.overallScore,
-        missingCount: result.summaryCounts.missing,
-        resumeText,
-        jdText,
-        analysis: result,
-      };
+    persistHistory([entry, ...history].slice(0, 8));
 
-      persistHistory([entry, ...history].slice(0, 8));
-
-      window.requestAnimationFrame(() => {
-        const el = document.getElementById('ats-score');
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-        }
-      });
-    }, 420);
+    window.requestAnimationFrame(() => {
+      const el = document.getElementById('ats-score');
+      if (el) {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      }
+    });
   };
 
   const handleRestoreHistory = (item: HistoryEntry) => {
@@ -231,7 +263,11 @@ export default function HomePage() {
     if (resumePdfExporter) {
       resumePdfExporter();
     } else {
-      window.print();
+      // window.print() here used to print the entire studio UI. Tell the user
+      // where the real one-page exporter lives instead.
+      setStatusMessage(
+        'The one-page PDF exporter is still loading — use “Download as PDF” in Typeset & export.'
+      );
     }
   };
 
@@ -241,10 +277,6 @@ export default function HomePage() {
         <LandingHero
           onStart={handleEnterWorkspace}
           onLoadSampleAndStart={handleLoadSampleAndEnter}
-        />
-        <LiveLoadingScreen
-          visible={loadingMode !== null}
-          mode={loadingMode || 'boot'}
         />
       </>
     );
@@ -483,13 +515,9 @@ export default function HomePage() {
       </div>
 
       <BulletHelperModal
+        key={selectedGapItem?.term ?? 'closed'}
         selectedTerm={selectedGapItem}
-        onClose={() => setSelectedGapItem(null)}
-      />
-
-      <LiveLoadingScreen
-        visible={loadingMode !== null}
-        mode={loadingMode || 'analyzing'}
+        onClose={closeBulletModal}
       />
     </div>
   );

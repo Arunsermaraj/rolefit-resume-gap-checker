@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
-import { analyzeGap } from '../src/lib/nlpEngine';
+import { analyzeGap, getTermVariants } from '../src/lib/nlpEngine';
+import { splitJdSections, splitResumeSections } from '../src/lib/sectionDetector';
 
 const sampleTechResume = `
 ARUN SERMARAJ B
@@ -76,4 +77,128 @@ assert(
   `FAIL [Test 4]: Expected score to increase after adding missing skills (${baseScore}% -> ${boostedScore}%)`
 );
 
-console.log('\nPASS: All 4 NLP calibration and false-positive checks succeeded.');
+// Test 5: C++ / C# / .NET / C must survive normalization and count as hard skills
+const cppResume = `EXPERIENCE
+- Built C++ and C# services on .NET, with low-level C libraries.`;
+const cppJd = `Systems Engineer
+Requirements:
+- C++ and C# and .NET.
+- C programming.`;
+const cppRes = analyzeGap(cppResume, cppJd);
+const cppTerms = cppRes.results.map((r) => `${r.term}:${r.category}:${r.status}`);
+console.log(`5. C-family skills: ${cppTerms.join(', ')}`);
+assert(
+  ['c++', 'c#', '.net', 'c'].every((term) =>
+    cppRes.results.some(
+      (r) => r.term === term && r.category === 'hard_skill' && r.status === 'strong_match'
+    )
+  ),
+  `FAIL [Test 5]: C-family skills were dropped or misclassified: ${cppTerms.join(', ')}`
+);
+
+// Test 6: Summary-only keywords must NOT be reported as proven experience
+const summaryOnlyResume = `SUMMARY
+Kubernetes expert with Terraform and Redis experience.
+
+TECHNICAL SKILLS
+Python`;
+const summaryJd = `Platform Engineer
+Requirements:
+- Kubernetes, Terraform, Redis, Python.`;
+const summaryRes = analyzeGap(summaryOnlyResume, summaryJd);
+console.log(
+  `6. Summary-only evidence: ${summaryRes.results.map((r) => `${r.term}:${r.status}`).join(', ')}`
+);
+assert(
+  // "terraform" is canonicalised to "infrastructure as code"
+  ['kubernetes', 'infrastructure as code', 'redis'].every((term) =>
+    summaryRes.results.some((r) => r.term === term && r.status === 'missing')
+  ),
+  'FAIL [Test 6]: A keyword mentioned only in a summary was scored as proven experience'
+);
+
+// Test 7: Title Case headers on their own lines must be detected (PDF extraction fix)
+const titleCaseResume = `Alex Mercer
+Summary
+Backend engineer.
+
+Technical Skills
+Python, Kubernetes, Terraform, Redis
+
+Experience
+- Built REST APIs in Python.`;
+const buckets = splitResumeSections(titleCaseResume);
+console.log(
+  `7. Title Case sections: skills=${JSON.stringify(buckets.skillsText)} experience=${JSON.stringify(buckets.experienceText)}`
+);
+assert(buckets.skillsText.includes('Kubernetes'), 'FAIL [Test 7]: Title Case skills header was not detected');
+assert(buckets.experienceText.includes('REST APIs'), 'FAIL [Test 7]: Title Case experience header was not detected');
+const titleCaseRes = analyzeGap(titleCaseResume, summaryJd);
+assert(
+  titleCaseRes.results.some((r) => r.term === 'kubernetes' && r.status === 'skills_only'),
+  'FAIL [Test 7]: Skills-list terms were scored as proven experience'
+);
+
+// Test 8: JD intro before "About Us" must not receive the priority multiplier
+const introJd = `Acme Corp builds Python products worldwide.
+About Us
+We like Python.
+Requirements:
+- Python and Redis.`;
+const jdSections = splitJdSections(introJd);
+console.log(`8. JD priority bucket: ${JSON.stringify(jdSections.priorityText)}`);
+assert(
+  !jdSections.priorityText.includes('Acme Corp'),
+  'FAIL [Test 8]: Company intro was boosted as a priority requirement'
+);
+
+// Test 9: ALL-CAPS words inside prose must not create fake sections
+const proseResume = `EXPERIENCE
+- Delivered measurable PROJECTS outcomes and improved EDUCATION programs for 3 teams.`;
+const proseBuckets = splitResumeSections(proseResume);
+console.log(`9. Prose integrity: ${JSON.stringify(proseBuckets.experienceText)}`);
+assert(
+  proseBuckets.experienceText.includes('PROJECTS outcomes'),
+  'FAIL [Test 9]: Inline ALL-CAPS header words split an ordinary bullet line'
+);
+
+// Test 10: Alias variants are available for the annotated preview
+const awsVariants = getTermVariants('amazon web services');
+const k8sVariants = getTermVariants('kubernetes');
+const cppVariants = getTermVariants('c++');
+console.log(
+  `10. Alias variants: aws=${awsVariants.includes('aws')} k8s=${k8sVariants.includes('k8s')} cplusplus=${cppVariants.includes('cplusplus')}`
+);
+assert(
+  awsVariants.includes('aws') &&
+    k8sVariants.includes('k8s') &&
+    cppVariants.includes('cplusplus'),
+  'FAIL [Test 10]: Canonical terms are missing their real-world spellings'
+);
+
+// Test 11: priority + repetition weight must be exactly 1.73 (not 1.72)
+const weightedRes = analyzeGap('EXPERIENCE\n- Python services.', introJd);
+const pythonItem = weightedRes.results.find((r) => r.term === 'python');
+console.log(`11. Repeated priority term weight: ${pythonItem?.weight}`);
+assert(
+  pythonItem?.weight === 1.73,
+  `FAIL [Test 11]: Expected weight 1.73, got ${pythonItem?.weight}`
+);
+
+// Test 12: A sectionless keyword dump must not be reported as proven experience
+const sectionlessRes = analyzeGap('Kubernetes Terraform Redis Python', summaryJd);
+console.log(
+  `12. Sectionless fallback: ${sectionlessRes.results.map((r) => `${r.term}:${r.status}`).join(', ')}`
+);
+assert(
+  sectionlessRes.results.every((r) => r.status !== 'strong_match'),
+  'FAIL [Test 12]: Unstructured prose/keywords were scored as proven experience'
+);
+// A bullet-style line without headers is still genuine experience evidence.
+const sectionlessBulletRes = analyzeGap('• Built Python APIs with Redis.', summaryJd);
+assert(
+  sectionlessBulletRes.results.some((r) => r.term === 'python' && r.status === 'strong_match'),
+  'FAIL [Test 12]: A real sectionless experience bullet was under-credited'
+);
+
+console.log('\nPASS: All 12 NLP calibration and regression checks succeeded.');

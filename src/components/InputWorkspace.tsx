@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { ROLE_PRESETS } from '@/lib/sampleData';
 import { ALL_ROLE_PRESETS, type ExtendedRolePreset } from '@/data/allRolePresets';
+import { parseResumeFile } from '@/lib/documentParser';
 
 interface InputWorkspaceProps {
   resumeText: string;
@@ -28,228 +29,6 @@ interface InputWorkspaceProps {
   onSelectPreset: (presetId: string) => void;
   onClearAll: () => void;
   onAnalyze: () => void;
-}
-
-function parseLatexToPlainText(rawTex: string): string {
-  let tex = rawTex
-    .replace(/%.*$/gm, '')
-    .replace(/\\documentclass(\[[^\]]*\])?\{[^}]*\}/g, '')
-    .replace(/\\usepackage(\[[^\]]*\])?\{[^}]*\}/g, '')
-    .replace(/\\begin\{document\}/g, '')
-    .replace(/\\end\{document\}/g, '')
-    .replace(/\\section\*?\{([^}]*)\}/g, '\n\n$1\n')
-    .replace(/\\subsection\*?\{([^}]*)\}/g, '\n$1\n')
-    .replace(/\\href\{[^}]*\}\{([^}]*)\}/g, '$1')
-    .replace(/\\url\{([^}]*)\}/g, '$1')
-    .replace(/\\(?:textbf|textit|emph|underline|textsc|large|Large|LARGE|huge|Huge)\{([^}]*)\}/g, '$1')
-    .replace(/\\item\b/g, '\n• ')
-    .replace(/\\\\/g, '\n')
-    .replace(/\\begin\{[^}]*\}(\[[^\]]*\])?/g, '\n')
-    .replace(/\\end\{[^}]*\}/g, '\n')
-    .replace(/\\([&%$#_{}])/g, '$1')
-    .replace(/\\[a-zA-Z]+\*?(\[[^\]]*\])?(\{[^}]*\})?/g, ' ')
-    .replace(/[{}]/g, '')
-    .replace(/[ \t]+/g, ' ')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-
-  if (!tex) {
-    tex = rawTex.trim();
-  }
-  return tex;
-}
-
-function parseRtfToPlainText(rawRtf: string): string {
-  return rawRtf
-    .replace(/\{\\(?:fonttbl|colortbl|stylesheet|info|header|footer)[\s\S]*?\}/g, ' ')
-    .replace(/\\par[d]?/g, '\n')
-    .replace(/\\line/g, '\n')
-    .replace(/\\tab/g, ' ')
-    .replace(/\\'[0-9a-fA-F]{2}/g, ' ')
-    .replace(/\\[a-zA-Z]+-?\d* ?/g, '')
-    .replace(/[{}]/g, '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-function parseHtmlToPlainText(rawHtml: string): string {
-  if (typeof window === 'undefined') return rawHtml;
-  const doc = new DOMParser().parseFromString(rawHtml, 'text/html');
-  doc.querySelectorAll('script, style').forEach((el) => el.remove());
-  return (doc.body?.innerText || doc.body?.textContent || '')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim();
-}
-
-function parseJsonToPlainText(rawJson: string): string {
-  try {
-    const data = JSON.parse(rawJson) as Record<string, unknown>;
-    const lines: string[] = [];
-
-    const visit = (node: unknown, depth = 0) => {
-      if (node === null || node === undefined) return;
-      if (typeof node === 'string' || typeof node === 'number' || typeof node === 'boolean') {
-        lines.push(String(node));
-        return;
-      }
-      if (Array.isArray(node)) {
-        node.forEach((item) => visit(item, depth + 1));
-        return;
-      }
-      if (typeof node === 'object') {
-        for (const [key, val] of Object.entries(node as Record<string, unknown>)) {
-          if (depth === 0) {
-            lines.push(`\n${key.toUpperCase()}`);
-          }
-          visit(val, depth + 1);
-        }
-      }
-    };
-
-    visit(data);
-    return lines.join('\n').replace(/\n{3,}/g, '\n\n').trim();
-  } catch {
-    return rawJson.trim();
-  }
-}
-
-async function extractTextFromDocx(buffer: ArrayBuffer): Promise<string> {
-  const bytes = new Uint8Array(buffer);
-  const view = new DataView(buffer);
-  let offset = 0;
-
-  while (offset + 30 < bytes.length) {
-    const sig = view.getUint32(offset, true);
-    if (sig !== 0x04034b50) break;
-
-    const compression = view.getUint16(offset + 8, true);
-    const compressedSize = view.getUint32(offset + 18, true);
-    const fileNameLen = view.getUint16(offset + 26, true);
-    const extraLen = view.getUint16(offset + 28, true);
-    const nameBytes = bytes.slice(offset + 30, offset + 30 + fileNameLen);
-    const entryName = new TextDecoder().decode(nameBytes);
-    const dataStart = offset + 30 + fileNameLen + extraLen;
-    const dataEnd = dataStart + compressedSize;
-
-    if (entryName === 'word/document.xml' && dataEnd <= bytes.length) {
-      const slice = bytes.slice(dataStart, dataEnd);
-      let xmlText = '';
-      if (compression === 0) {
-        xmlText = new TextDecoder().decode(slice);
-      } else if (compression === 8 && typeof DecompressionStream !== 'undefined') {
-        const ds = new DecompressionStream('deflate-raw');
-        const writer = ds.writable.getWriter();
-        void writer.write(slice);
-        void writer.close();
-        const decompressedBuffer = await new Response(ds.readable).arrayBuffer();
-        xmlText = new TextDecoder().decode(decompressedBuffer);
-      }
-
-      if (xmlText) {
-        const xmlDoc = new DOMParser().parseFromString(xmlText, 'application/xml');
-        const paragraphs = Array.from(xmlDoc.getElementsByTagName('w:p'));
-        const textLines = paragraphs
-          .map((p) =>
-            Array.from(p.getElementsByTagName('w:t'))
-              .map((t) => t.textContent || '')
-              .join('')
-              .trim()
-          )
-          .filter(Boolean);
-        return textLines.join('\n');
-      }
-    }
-
-    if (compressedSize === 0) break;
-    offset = dataEnd;
-  }
-
-  return '';
-}
-
-async function extractTextFromUploadedFile(
-  file: File
-): Promise<{ text: string; warning?: string }> {
-  const lower = file.name.toLowerCase();
-
-  if (lower.endsWith('.pdf')) {
-    try {
-      const pdfjs = await import('pdfjs-dist');
-      if (pdfjs.GlobalWorkerOptions && !pdfjs.GlobalWorkerOptions.workerSrc) {
-        pdfjs.GlobalWorkerOptions.workerSrc = `//unpkg.com/pdfjs-dist@${pdfjs.version}/build/pdf.worker.min.mjs`;
-      }
-      const buffer = await file.arrayBuffer();
-      const pdf = await pdfjs.getDocument({ data: buffer }).promise;
-      const pages: string[] = [];
-      for (let i = 1; i <= pdf.numPages; i += 1) {
-        const page = await pdf.getPage(i);
-        const content = await page.getTextContent();
-        const strings = content.items
-          .map((item) => ('str' in item ? item.str : ''))
-          .filter(Boolean);
-        pages.push(strings.join(' '));
-      }
-      const extracted = pages.join('\n\n').trim();
-      if (!extracted) {
-        return {
-          text: '',
-          warning:
-            'No selectable text was found in this PDF (it may be scanned). Paste your resume text directly below.',
-        };
-      }
-      return { text: extracted };
-    } catch {
-      return {
-        text: '',
-        warning:
-          'Could not parse PDF automatically in browser. Paste your resume text directly below or upload a .tex, .docx, .txt, or .md file.',
-      };
-    }
-  }
-
-  if (lower.endsWith('.docx')) {
-    try {
-      const buffer = await file.arrayBuffer();
-      const extracted = await extractTextFromDocx(buffer);
-      if (!extracted) {
-        return {
-          text: '',
-          warning:
-            'Could not extract text from this .docx file. Save as .pdf, .tex, or .txt, or paste your resume text below.',
-        };
-      }
-      return { text: extracted };
-    } catch {
-      return {
-        text: '',
-        warning:
-          'Could not read .docx archive in browser. Paste your resume text directly below.',
-      };
-    }
-  }
-
-  if (lower.endsWith('.tex') || lower.endsWith('.latex')) {
-    const raw = await file.text();
-    return { text: parseLatexToPlainText(raw) };
-  }
-
-  if (lower.endsWith('.rtf')) {
-    const raw = await file.text();
-    return { text: parseRtfToPlainText(raw) };
-  }
-
-  if (lower.endsWith('.html') || lower.endsWith('.htm')) {
-    const raw = await file.text();
-    return { text: parseHtmlToPlainText(raw) };
-  }
-
-  if (lower.endsWith('.json')) {
-    const raw = await file.text();
-    return { text: parseJsonToPlainText(raw) };
-  }
-
-  const plain = await file.text();
-  return { text: plain };
 }
 
 export function InputWorkspace({
@@ -267,6 +46,8 @@ export function InputWorkspace({
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const roleDropdownRef = useRef<HTMLDivElement | null>(null);
   const roleSearchInputRef = useRef<HTMLInputElement | null>(null);
+  // Only the most recently selected upload is allowed to update the resume.
+  const latestParseRef = useRef(0);
   const [isDragging, setIsDragging] = useState(false);
   const [isParsingFile, setIsParsingFile] = useState(false);
   const [isRoleMenuOpen, setIsRoleMenuOpen] = useState(false);
@@ -346,10 +127,30 @@ export function InputWorkspace({
   }, [isRoleMenuOpen]);
 
   const handleFile = async (file: File) => {
+    const requestId = ++latestParseRef.current;
     setIsParsingFile(true);
-    const { text, warning } = await extractTextFromUploadedFile(file);
+    try {
+      const { text, warning } = await parseResumeFile(file);
+      if (requestId !== latestParseRef.current) return;
+      onResumeChange(text, file.name, warning);
+    } catch (error) {
+      if (requestId !== latestParseRef.current) return;
+      // Surface the error WITHOUT wiping a resume the user already pasted/uploaded.
+      onResumeChange(
+        resumeText,
+        resumeFileName,
+        error instanceof Error ? error.message : 'Could not read this file.'
+      );
+    } finally {
+      if (requestId === latestParseRef.current) setIsParsingFile(false);
+    }
+  };
+
+  const handleClearAll = () => {
+    // Invalidate any in-flight parse so it cannot repopulate cleared inputs.
+    latestParseRef.current += 1;
     setIsParsingFile(false);
-    onResumeChange(text, file.name, warning);
+    onClearAll();
   };
 
   const resumeWords = resumeText.trim() ? resumeText.trim().split(/\s+/).length : 0;
@@ -493,7 +294,7 @@ export function InputWorkspace({
           {(resumeText || jdText) && (
             <button
               type="button"
-              onClick={onClearAll}
+              onClick={handleClearAll}
               className="inline-flex shrink-0 items-center gap-1.5 border border-[#263345] bg-[#0F1722] px-3 py-2 text-xs font-medium text-[#94A3B8] transition-[transform,border-color,color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#FB7185]/60 hover:text-[#FB7185] active:scale-[0.985]"
             >
               <Trash2 className="h-3.5 w-3.5" />
@@ -540,7 +341,12 @@ export function InputWorkspace({
             }`}
           >
             <div className="flex min-w-0 items-center gap-2 text-[#94A3B8]">
-              {resumeFileName ? (
+              {isParsingFile ? (
+                <>
+                  <Upload className="h-4 w-4 shrink-0 animate-pulse text-[#E2A84B]" />
+                  <span className="truncate">Extracting document text...</span>
+                </>
+              ) : resumeFileName ? (
                 <>
                   <CheckCircle2 className="h-4 w-4 shrink-0 text-[#34D399]" />
                   <span className="truncate font-medium text-[#F3F4F6]">
@@ -551,9 +357,7 @@ export function InputWorkspace({
                 <>
                   <Upload className="h-4 w-4 shrink-0 text-[#E2A84B]" />
                   <span className="truncate">
-                    {isParsingFile
-                      ? 'Extracting document text...'
-                      : 'Drop .pdf, .tex (LaTeX), .docx, .rtf, .html, .json, .md, or .txt'}
+                    Drop .pdf, .tex (LaTeX), .docx, .rtf, .html, .json, .md, or .txt
                   </span>
                 </>
               )}
@@ -567,6 +371,8 @@ export function InputWorkspace({
               onChange={(e) => {
                 const file = e.target.files?.[0];
                 if (file) void handleFile(file);
+                // Allow selecting the same file again after an edit/re-upload.
+                e.target.value = '';
               }}
             />
 

@@ -655,11 +655,13 @@ export function TailoredResumeBuilder({
       const pack = inferPackForTerm(item);
       const list = bulletTemplates[pack] || bulletTemplates.default;
       const tpl = list[idx % list.length] || list[0];
+      // Keep metrics as obvious placeholders. Inserting invented numbers
+      // ("25%", "3 services") into someone's resume would fabricate claims.
       const bullet = tpl
         .replace(/\{SKILL\}/g, item.term)
-        .replace(/\{PROCESS\}/g, 'core production workflows')
-        .replace(/\{N\}/g, '3')
-        .replace(/\{X\}/g, '25');
+        .replace(/\{PROCESS\}/g, '[process / system]')
+        .replace(/\{N\}/g, '[N]')
+        .replace(/\{X\}/g, '[X]');
       return {
         term: item.term,
         bullet,
@@ -674,15 +676,24 @@ export function TailoredResumeBuilder({
   };
 
   useEffect(() => {
-    const inferredRole = inferRoleTitleFromJd(jdText);
-    setTargetRole(inferredRole);
-    setDraftText(resumeText.trim());
-    setUpdatedScore(initialScore);
-    setRemainingMissing(results.filter((r) => r.status === 'missing').length);
-    setCopiedDraft(false);
-    setAddedTerms([]);
-    setHighlightedBullets([]);
-    setHighlightedSkills([]);
+    // Props can change while this component stays mounted (restoring a saved
+    // snapshot). Defer the reset out of the synchronous effect body to avoid a
+    // cascading render on mount.
+    let cancelled = false;
+    queueMicrotask(() => {
+      if (cancelled) return;
+      setTargetRole(inferRoleTitleFromJd(jdText));
+      setDraftText(resumeText.trim());
+      setUpdatedScore(initialScore);
+      setRemainingMissing(results.filter((r) => r.status === 'missing').length);
+      setCopiedDraft(false);
+      setAddedTerms([]);
+      setHighlightedBullets([]);
+      setHighlightedSkills([]);
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [resumeText, jdText, initialScore, results]);
 
   // Body scroll lock, ResizeObserver scaling, and keyboard shortcuts for Full Preview
@@ -892,14 +903,34 @@ export function TailoredResumeBuilder({
 </html>`;
   };
 
+  // Popup blockers must not turn "Download as PDF" into a print of the whole
+  // studio UI. A hidden iframe holding only the A4 document prints just that.
+  const printViaHiddenIframe = (html: string) => {
+    const iframe = document.createElement('iframe');
+    iframe.setAttribute('aria-hidden', 'true');
+    iframe.setAttribute('title', 'RoleFit resume print sheet');
+    iframe.style.cssText =
+      'position:fixed;right:0;bottom:0;width:0;height:0;border:0;opacity:0;';
+    iframe.srcdoc = html;
+    iframe.onload = () => {
+      const frameWindow = iframe.contentWindow;
+      if (!frameWindow) return;
+      frameWindow.focus();
+      frameWindow.print();
+      window.setTimeout(() => iframe.remove(), 1000);
+    };
+    document.body.appendChild(iframe);
+  };
+
   const handleDownloadResumePdf = () => {
+    const baseHtml = buildFormattedDocumentHtml();
     const printWindow = window.open('', '_blank', 'width=850,height=1100');
     if (!printWindow) {
-      window.print();
+      printViaHiddenIframe(baseHtml);
       return;
     }
 
-    const htmlWithAutoPrint = buildFormattedDocumentHtml().replace(
+    const htmlWithAutoPrint = baseHtml.replace(
       '</body>',
       `<script>
         window.onload = function () {
@@ -1551,6 +1582,11 @@ export function TailoredResumeBuilder({
               <span className="ml-2 hidden text-xs text-[#94A3B8] sm:inline">
                 • Places skills in Technical Skills &amp; bullets inside Experience / Projects
               </span>
+              <p className="mt-1 max-w-2xl text-[11px] leading-relaxed text-[#FBBF24]">
+                Drafts only — replace every [bracketed] placeholder with your real
+                results before exporting. The live fit score is a what-if preview,
+                not verification of an achievement.
+              </p>
             </div>
 
             <button
@@ -1593,7 +1629,7 @@ export function TailoredResumeBuilder({
                           : 'border-[#FB7185]/35 bg-[#FB7185]/10 text-[#FB7185]'
                       }`}
                     >
-                      {isAdded ? `Verified: ${item.term}` : `Missing: ${item.term}`}
+                      {isAdded ? `Draft added: ${item.term}` : `Missing: ${item.term}`}
                     </span>
                     <p className="leading-relaxed text-[#94A3B8]">{item.bullet}</p>
                   </div>

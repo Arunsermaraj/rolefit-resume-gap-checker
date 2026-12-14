@@ -1,4 +1,8 @@
 {
+  "c": ["c language"],
+  "c++": ["cplusplus", "cpp"],
+  "c#": ["csharp", "c sharp"],
+  ".net": ["dotnet", "dot net", "aspnet"],
   "kubernetes": ["k8s", "kube", "eks", "gke", "aks"],
   "continuous integration": ["ci/cd", "ci cd", "cicd", "continuous deployment", "ci", "cd", "devops pipeline"],
   "amazon web services": ["aws", "amazon cloud"],

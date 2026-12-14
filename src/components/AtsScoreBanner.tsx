@@ -1,10 +1,34 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import type { GapAnalysisResult } from '@/lib/nlpEngine';
 
 interface AtsScoreBannerProps {
   analysis: GapAnalysisResult;
+}
+
+const REDUCED_MOTION_QUERY = '(prefers-reduced-motion: reduce)';
+
+function subscribeReducedMotion(onChange: () => void) {
+  if (typeof window === 'undefined') return () => {};
+  const media = window.matchMedia(REDUCED_MOTION_QUERY);
+  media.addEventListener('change', onChange);
+  return () => media.removeEventListener('change', onChange);
+}
+
+function getReducedMotionSnapshot() {
+  return (
+    typeof window !== 'undefined' &&
+    window.matchMedia(REDUCED_MOTION_QUERY).matches
+  );
+}
+
+function usePrefersReducedMotion() {
+  return useSyncExternalStore(
+    subscribeReducedMotion,
+    getReducedMotionSnapshot,
+    () => false
+  );
 }
 
 export function AtsScoreBanner({ analysis }: AtsScoreBannerProps) {
@@ -12,22 +36,11 @@ export function AtsScoreBanner({ analysis }: AtsScoreBannerProps) {
   const sectionRef = useRef<HTMLElement | null>(null);
   const [inView, setInView] = useState(false);
   const [progress, setProgress] = useState(0);
+  const reducedMotion = usePrefersReducedMotion();
 
-  // Trigger scoring animation when scrolling down into the ATS audit section
+  // Trigger the count-up when the audit scrolls into view.
   useEffect(() => {
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReduced) {
-      setInView(true);
-      setProgress(1);
-      return;
-    }
-
-    setInView(false);
-    setProgress(0);
-
+    if (reducedMotion) return;
     const node = sectionRef.current;
     if (!node) return;
 
@@ -43,41 +56,28 @@ export function AtsScoreBanner({ analysis }: AtsScoreBannerProps) {
 
     observer.observe(node);
     return () => observer.disconnect();
-  }, [analysis]);
+  }, [analysis, reducedMotion]);
 
-  // Smooth 1600ms cubic ease-out number count-up once visible
+  // Smooth 1600ms cubic ease-out number count-up. State is only written from
+  // the animation frame callback, never synchronously during the effect.
   useEffect(() => {
-    if (!inView) return;
-
-    const prefersReduced =
-      typeof window !== 'undefined' &&
-      window.matchMedia('(prefers-reduced-motion: reduce)').matches;
-
-    if (prefersReduced) {
-      setProgress(1);
-      return;
-    }
+    if (!inView || reducedMotion) return;
 
     const durationMs = 1600;
     const startTime = performance.now();
     let frameId = 0;
 
     const tick = (now: number) => {
-      const elapsed = now - startTime;
-      const t = Math.min(1, elapsed / durationMs);
-      const eased = 1 - Math.pow(1 - t, 3);
-      setProgress(eased);
-
-      if (t < 1) {
-        frameId = window.requestAnimationFrame(tick);
-      } else {
-        setProgress(1);
-      }
+      const t = Math.min(1, (now - startTime) / durationMs);
+      setProgress(1 - Math.pow(1 - t, 3));
+      if (t < 1) frameId = window.requestAnimationFrame(tick);
     };
 
     frameId = window.requestAnimationFrame(tick);
     return () => window.cancelAnimationFrame(frameId);
-  }, [inView, analysis]);
+  }, [inView, analysis, reducedMotion]);
+
+  const effectiveProgress = reducedMotion ? 1 : progress;
 
   const verdictText =
     overallScore >= 80
@@ -93,20 +93,35 @@ export function AtsScoreBanner({ analysis }: AtsScoreBannerProps) {
         ? 'text-[#E2A84B]'
         : 'text-[#FB7185]';
 
+  // Nominal weights are redistributed across the categories actually present
+  // in this JD, so show the effective weight instead of a misleading 60/25/15.
+  const hasHardSkills = analysis.results.some((r) => r.category === 'hard_skill');
+  const hasDomainTerms = analysis.results.some((r) => r.category === 'domain_term');
+  const hasActionVerbs = analysis.results.some((r) => r.category === 'action_verb');
+  const activeWeight =
+    (hasHardSkills ? 0.6 : 0) +
+    (hasDomainTerms ? 0.25 : 0) +
+    (hasActionVerbs ? 0.15 : 0);
+  const weightLabel = (nominal: number, present: boolean) =>
+    present && activeWeight > 0
+      ? `${Math.round((nominal / activeWeight) * 100)}% weight`
+      : 'Not scored';
+  const isRedistributed = activeWeight > 0 && activeWeight < 1;
+
   const pillars = [
     {
       label: 'Hard skills',
-      weight: '60% weight',
+      weight: weightLabel(0.6, hasHardSkills),
       score: breakdown.hardSkillScore,
     },
     {
       label: 'Domain terms',
-      weight: '25% weight',
+      weight: weightLabel(0.25, hasDomainTerms),
       score: breakdown.domainScore,
     },
     {
       label: 'Action verbs',
-      weight: '15% weight',
+      weight: weightLabel(0.15, hasActionVerbs),
       score: breakdown.verbScore,
     },
   ];
@@ -134,7 +149,7 @@ export function AtsScoreBanner({ analysis }: AtsScoreBannerProps) {
     },
   ];
 
-  const displayedOverallScore = Math.round(overallScore * progress);
+  const displayedOverallScore = Math.round(overallScore * effectiveProgress);
 
   return (
     <section
@@ -169,14 +184,22 @@ export function AtsScoreBanner({ analysis }: AtsScoreBannerProps) {
 
         {/* GPU-Composited Pillar Breakdown */}
         <div className="space-y-4 p-6 lg:col-span-7">
-          <div className="text-xs font-medium text-[#94A3B8]">
-            Score breakdown by evidence category
+          <div>
+            <div className="text-xs font-medium text-[#94A3B8]">
+              Score breakdown by evidence category
+            </div>
+            {isRedistributed && (
+              <div className="mt-1 text-[11px] text-[#94A3B8]">
+                Weights redistributed across the categories present in this job description.
+              </div>
+            )}
           </div>
 
           <div className="space-y-3.5">
             {pillars.map((pillar, idx) => {
               const targetScale = Math.max(0, Math.min(1, pillar.score / 100));
-              const displayedPillarScore = Math.round(pillar.score * progress);
+              const displayedPillarScore = Math.round(pillar.score * effectiveProgress);
+              const barScale = reducedMotion ? targetScale : inView ? targetScale : 0;
 
               return (
                 <div key={pillar.label}>
@@ -195,7 +218,7 @@ export function AtsScoreBanner({ analysis }: AtsScoreBannerProps) {
                     <div
                       className="h-full w-full origin-left bg-[#E2A84B] transition-transform duration-[1600ms] ease-[cubic-bezier(0.33,1,0.68,1)]"
                       style={{
-                        transform: `scaleX(${inView ? targetScale : 0})`,
+                        transform: `scaleX(${barScale})`,
                         transitionDelay: `${idx * 180}ms`,
                       }}
                     />
@@ -213,7 +236,7 @@ export function AtsScoreBanner({ analysis }: AtsScoreBannerProps) {
           <div key={item.label} className="px-5 py-3.5">
             <dt className="text-xs text-[#94A3B8]">{item.label}</dt>
             <dd className={`tabular-metrics mt-1 text-xl font-bold ${item.tone}`}>
-              {Math.round(item.value * progress)}
+              {Math.round(item.value * effectiveProgress)}
             </dd>
           </div>
         ))}

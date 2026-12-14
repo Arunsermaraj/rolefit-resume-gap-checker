@@ -38,15 +38,31 @@ export interface GapAnalysisResult {
 const STOPWORD_SET = new Set(stopwords.map((w) => w.toLowerCase()));
 const ACTION_VERB_SET = new Set(actionVerbs.map((v) => v.toLowerCase()));
 
-// Build reverse lookup for synonyms: alias -> canonical term
+// Build reverse lookup for synonyms: alias -> canonical term.
+// CANONICAL_VARIANTS is the inverse view (canonical -> every spelling that maps to it),
+// used by the annotated preview so aliases such as "AWS" / "K8s" can be highlighted
+// against the user's original, un-normalized resume text.
 const ALIAS_MAP = new Map<string, string>();
+const CANONICAL_VARIANTS = new Map<string, Set<string>>();
 Object.entries(synonyms).forEach(([canonical, aliases]) => {
   const canonLower = canonical.toLowerCase();
   ALIAS_MAP.set(canonLower, canonLower);
+  const variants = new Set<string>([canonLower]);
   aliases.forEach((alias) => {
-    ALIAS_MAP.set(alias.toLowerCase(), canonLower);
+    const aliasLower = alias.toLowerCase();
+    ALIAS_MAP.set(aliasLower, canonLower);
+    variants.add(aliasLower);
   });
+  CANONICAL_VARIANTS.set(canonLower, variants);
 });
+
+/** All spellings that are scored as `term`, longest first (for regex alternation). */
+export function getTermVariants(term: string): string[] {
+  const canonical = term.toLowerCase();
+  const variants = new Set<string>(CANONICAL_VARIANTS.get(canonical) || []);
+  variants.add(canonical);
+  return [...variants].sort((a, b) => b.length - a.length);
+}
 
 const HARD_SKILL_DOMAIN_MAP = new Map<string, string>();
 Object.entries(taxonomy).forEach(([domain, skills]) => {
@@ -106,7 +122,12 @@ export function extractNGrams(normalizedText: string): Map<string, number> {
   const tokens = normalizedText
     .split(' ')
     .map((t) => t.replace(/^[-/]+|[-/]+$/g, ''))
-    .filter((t) => t.length > 1 && !STOPWORD_SET.has(t));
+    // Single-letter tokens are noise ("a", "x") unless they are an actual
+    // taxonomy skill, e.g. the C programming language.
+    .filter(
+      (t) =>
+        (t.length > 1 || HARD_SKILL_DOMAIN_MAP.has(t)) && !STOPWORD_SET.has(t)
+    );
 
   const counts = new Map<string, number>();
 
@@ -137,6 +158,33 @@ export function extractNGrams(normalizedText: string): Map<string, number> {
   return counts;
 }
 
+/**
+ * Conservative evidence split for resumes with no recognizable section headers.
+ * Bullet lines and lines beginning with a known action verb are the only ones
+ * treated as proven experience; plain prose / keyword dumps earn skills-only
+ * credit rather than a misleading "proven in experience" label.
+ */
+function splitSectionlessEvidence(raw: string): { experience: string; skills: string } {
+  const experience: string[] = [];
+  const skills: string[] = [];
+
+  for (const line of raw.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const isBullet = /^[•●▪◦*\-–—]\s+/.test(trimmed);
+    const firstWord = trimmed
+      .replace(/^[•●▪◦*\-–—]\s*/, '')
+      .split(/\s+/)[0]
+      ?.toLowerCase()
+      .replace(/[^a-z]/g, '');
+    (isBullet || (firstWord && ACTION_VERB_SET.has(firstWord)) ? experience : skills).push(
+      trimmed
+    );
+  }
+
+  return { experience: experience.join('\n'), skills: skills.join('\n') };
+}
+
 export function analyzeGap(resumeText: string, jdText: string): GapAnalysisResult {
   const jdSections = splitJdSections(jdText);
   const resumeSections = splitResumeSections(resumeText);
@@ -159,13 +207,21 @@ export function analyzeGap(resumeText: string, jdText: string): GapAnalysisResul
   const hasExplicitSections =
     Boolean(resumeSections.skillsText.trim()) || Boolean(resumeSections.experienceText.trim());
 
-  const expSource = hasExplicitSections
-    ? `${resumeSections.experienceText}\n${resumeSections.otherText}`
-    : resumeSections.otherText;
-
-  const skillsSource = hasExplicitSections
-    ? resumeSections.skillsText
-    : resumeSections.otherText;
+  // Only experience/project bullets prove a skill. Summary, education and
+  // certification text is deliberately excluded: otherwise a keyword dropped
+  // into a summary is reported as "proven in experience bullets".
+  // For a resume with no recognizable sections, don't hand out full credit to
+  // arbitrary prose: bullet lines / action-verb lines are experience evidence,
+  // everything else earns only partial (skills-list) credit.
+  const sectionlessEvidence = hasExplicitSections
+    ? null
+    : splitSectionlessEvidence(resumeSections.otherText);
+  const expSource = sectionlessEvidence
+    ? sectionlessEvidence.experience
+    : resumeSections.experienceText;
+  const skillsSource = sectionlessEvidence
+    ? sectionlessEvidence.skills
+    : resumeSections.skillsText;
 
   const expCounts = extractNGrams(normalizeText(expSource));
   const skillsCounts = extractNGrams(normalizeText(skillsSource));
@@ -198,10 +254,12 @@ export function analyzeGap(resumeText: string, jdText: string): GapAnalysisResul
       status = 'skills_only';
     }
 
-    // 1.5x for priority JD sections + modest 1.15x boost when mentioned repeatedly in the JD
-    const sectionMultiplier = priorityCount > 0 ? 1.5 : 1.0;
-    const frequencyMultiplier = jdCount >= 2 ? 1.15 : 1.0;
-    const weight = Number((sectionMultiplier * frequencyMultiplier).toFixed(2));
+    // 1.5x for priority JD sections + modest 1.15x boost when mentioned repeatedly
+    // in the JD. Integer basis avoids the 1.5 * 1.15 === 1.7249999 float artifact
+    // that previously rounded down to 1.72 instead of 1.73.
+    const sectionBasis = priorityCount > 0 ? 150 : 100;
+    const frequencyBasis = jdCount >= 2 ? 115 : 100;
+    const weight = Number(((sectionBasis * frequencyBasis) / 10000).toFixed(2));
 
     results.push({
       term,

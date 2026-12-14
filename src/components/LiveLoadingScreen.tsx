@@ -27,12 +27,14 @@ export function LiveLoadingScreen({
   const [progress, setProgress] = useState(0);
 
   useEffect(() => {
-    if (!visible) {
-      setProgress(0);
-      return;
-    }
+    if (!visible) return;
 
-    setProgress(18);
+    let cancelled = false;
+    // Reset from the previous run asynchronously, not during the effect body.
+    queueMicrotask(() => {
+      if (!cancelled) setProgress(18);
+    });
+
     const interval = window.setInterval(() => {
       setProgress((prev) => {
         if (prev >= 100) return 100;
@@ -40,7 +42,10 @@ export function LiveLoadingScreen({
       });
     }, 55);
 
-    return () => window.clearInterval(interval);
+    return () => {
+      cancelled = true;
+      window.clearInterval(interval);
+    };
   }, [visible, mode]);
 
   if (!visible) return null;

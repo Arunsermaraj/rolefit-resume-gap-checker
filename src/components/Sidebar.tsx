@@ -1,5 +1,6 @@
 'use client';
 
+import Image from 'next/image';
 import {
   FileText,
   Gauge,
@@ -72,9 +73,13 @@ export function Sidebar({
             onClick={onBackHome}
             className="group flex items-center gap-2.5 text-left"
           >
-            <span className="inline-flex h-8 w-8 items-center justify-center border border-[#E2A84B]/50 bg-[#131C26] font-editorial text-sm font-semibold text-[#E2A84B] transition-colors duration-[var(--duration-fast)] group-hover:border-[#E2A84B]">
-              RF
-            </span>
+            <Image
+              src="/brand/rolefit-mark.png"
+              alt=""
+              width={32}
+              height={32}
+              className="h-8 w-8 shrink-0 border border-[#E2A84B]/50 transition-colors duration-[var(--duration-fast)] group-hover:border-[#E2A84B]"
+            />
             <div>
               <div className="text-sm font-semibold tracking-tight text-[#F3F4F6]">
                 RoleFit

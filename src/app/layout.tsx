@@ -1,17 +1,21 @@
 import type { Metadata, Viewport } from 'next';
-import { Fraunces, Plus_Jakarta_Sans } from 'next/font/google';
+import localFont from 'next/font/local';
 import './globals.css';
 
-const fraunces = Fraunces({
-  subsets: ['latin'],
-  weight: ['400', '500', '600'],
+// Self-hosted variable fonts: builds no longer depend on fonts.googleapis.com,
+// work offline, and make zero third-party requests at runtime.
+const fraunces = localFont({
+  src: './fonts/fraunces-latin-variable.woff2',
   variable: '--font-display',
+  weight: '100 900',
+  display: 'swap',
 });
 
-const plusJakarta = Plus_Jakarta_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+const plusJakarta = localFont({
+  src: './fonts/plus-jakarta-sans-latin-variable.woff2',
   variable: '--font-sans',
+  weight: '200 800',
+  display: 'swap',
 });
 
 export const viewport: Viewport = {
@@ -22,9 +26,26 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
+  metadataBase: new URL(
+    process.env.NEXT_PUBLIC_SITE_URL ||
+      'https://rolefit-resume-gap-checker.vercel.app'
+  ),
   title: 'RoleFit — Executive Resume Alignment & Typesetting Studio',
   description:
     'Audit your resume against any job description, verify skill evidence, and export a formatted one-page PDF directly in your browser.',
+  openGraph: {
+    title: 'RoleFit — Atelier Studio',
+    description:
+      'Evidence-weighted resume alignment and one-page A4 typesetting, entirely in your browser.',
+    images: [
+      {
+        url: '/brand/rolefit-logo.png',
+        width: 670,
+        height: 825,
+        alt: 'RoleFit — Atelier Studio, Resume Alignment Studio',
+      },
+    ],
+  },
 };
 
 export default function RootLayout({

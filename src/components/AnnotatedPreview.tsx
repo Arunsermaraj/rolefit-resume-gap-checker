@@ -2,7 +2,7 @@
 
 import { useMemo } from 'react';
 import { Plus } from 'lucide-react';
-import type { KeywordResult } from '@/lib/nlpEngine';
+import { getTermVariants, type KeywordResult } from '@/lib/nlpEngine';
 
 interface AnnotatedPreviewProps {
   resumeText: string;
@@ -24,34 +24,46 @@ export function AnnotatedPreview({
     [results]
   );
 
-  const termStatusMap = useMemo(() => {
-    const map = new Map<string, 'proven' | 'skills_only'>();
+  // The scoring engine reports canonical terms ("amazon web services"), but the
+  // resume may contain an alias ("AWS"), a rewritten spelling ("C++" -> c++), or
+  // a synonym ("K8s"). Build one alternation of every spelling so highlights
+  // line up with what was actually scored.
+  const { statusByVariant, pattern } = useMemo(() => {
+    const statusByVariant = new Map<string, 'proven' | 'skills_only'>();
+    const variants: string[] = [];
+
     for (const item of results) {
       if (item.status === 'missing') continue;
-      map.set(
-        item.term.toLowerCase(),
-        item.status === 'skills_only' ? 'skills_only' : 'proven'
-      );
+      const status = item.status === 'skills_only' ? 'skills_only' : 'proven';
+      for (const variant of getTermVariants(item.term)) {
+        statusByVariant.set(variant, status);
+        variants.push(variant);
+      }
     }
-    return map;
+
+    const unique = [...new Set(variants)].sort((a, b) => b.length - a.length);
+    if (unique.length === 0) {
+      return { statusByVariant, pattern: null as RegExp | null };
+    }
+
+    // Custom boundaries instead of \b: terms like ".net", "c++" and "ci/cd"
+    // start or end with non-word characters, where \b never matches.
+    const alternation = unique
+      .map((variant) => `(?<![a-z0-9])${escapeRegExp(variant)}(?![a-z0-9])`)
+      .join('|');
+
+    return {
+      statusByVariant,
+      pattern: new RegExp(`(${alternation})`, 'gi'),
+    };
   }, [results]);
 
   const highlightedNodes = useMemo(() => {
-    const matchedTerms = results
-      .filter((r) => r.status !== 'missing')
-      .map((r) => r.term)
-      .sort((a, b) => b.length - a.length);
-
-    if (matchedTerms.length === 0) return resumeText;
-
-    const pattern = new RegExp(
-      `(${matchedTerms.map((t) => `\\b${escapeRegExp(t)}\\b`).join('|')})`,
-      'gi'
-    );
+    if (!pattern) return resumeText;
 
     const parts = resumeText.split(pattern);
     return parts.map((part, idx) => {
-      const status = termStatusMap.get(part.toLowerCase());
+      const status = statusByVariant.get(part.toLowerCase());
       if (!status) return <span key={idx}>{part}</span>;
       if (status === 'skills_only') {
         return (
@@ -72,7 +84,7 @@ export function AnnotatedPreview({
         </mark>
       );
     });
-  }, [resumeText, results, termStatusMap]);
+  }, [resumeText, pattern, statusByVariant]);
 
   return (
     <div className="space-y-4 p-6">

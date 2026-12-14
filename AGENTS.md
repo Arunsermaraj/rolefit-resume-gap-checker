@@ -15,3 +15,7 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 Upgrade reminders emitted by this project's installed Next.js CLI during `next dev` or `next build` are part of the `experimental.agentUpgrade` workflow. Follow these reminders' instructions while respecting user instructions declining upgrades.
 
 <!-- END:nextjs-agent-upgrade -->
+
+## Project memory
+
+Persistent, verified insights about this repository (architecture, scoring engine, design tokens, docs drift, toolchain baseline, and tech debt) live in [MEMORY.md](./MEMORY.md). Read it before changing code, and update it when behavior or verification results change. Only the marker-delimited blocks above are managed by the Next.js CLI.
