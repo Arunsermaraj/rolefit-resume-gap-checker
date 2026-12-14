@@ -19,6 +19,8 @@ import {
   Maximize2,
   CheckCircle2,
   AlertTriangle,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import bulletTemplates from '@/data/bulletTemplates.json';
 import { analyzeGap, type KeywordResult } from '@/lib/nlpEngine';
@@ -725,6 +727,7 @@ export function TailoredResumeBuilder({
   const [targetRole, setTargetRole] = useState('Target Role');
   const [selectedTemplate, setSelectedTemplate] =
     useState<ResumeTemplateId>('executive_classic');
+  const [templateOffset, setTemplateOffset] = useState<number>(0);
   const [draftText, setDraftText] = useState('');
   const [copiedDraft, setCopiedDraft] = useState(false);
   const [addedTerms, setAddedTerms] = useState<string[]>([]);
@@ -739,6 +742,25 @@ export function TailoredResumeBuilder({
   const [previewZoom, setPreviewZoom] = useState<number>(100);
   const [stageWidth, setStageWidth] = useState<number>(1024);
   const [unscaledSheetHeight, setUnscaledSheetHeight] = useState<number>(A4_HEIGHT_PX);
+
+  const visibleTemplates = useMemo(() => {
+    const visibleCount = 4;
+    const slice: typeof RESUME_TEMPLATES = [];
+    for (let i = 0; i < visibleCount; i += 1) {
+      slice.push(RESUME_TEMPLATES[(templateOffset + i) % RESUME_TEMPLATES.length]);
+    }
+    return slice;
+  }, [templateOffset]);
+
+  const handleNextTemplate = () => {
+    setTemplateOffset((prev) => (prev + 1) % RESUME_TEMPLATES.length);
+  };
+
+  const handlePrevTemplate = () => {
+    setTemplateOffset(
+      (prev) => (prev - 1 + RESUME_TEMPLATES.length) % RESUME_TEMPLATES.length
+    );
+  };
 
   const missingItems = useMemo(() => {
     return results.filter((r) => r.status === 'missing').slice(0, 6);
@@ -1815,13 +1837,18 @@ export function TailoredResumeBuilder({
         </div>
       </div>
 
-      {/* 8 Executive Template Selector Cards */}
+      {/* Single-Row Carousel of 8 Executive Templates with Arrow Controls */}
       <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-          <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F3F4F6]">
-            <LayoutTemplate className="h-4 w-4 text-[#E2A84B]" />
-            Select resume template (8 styles)
-          </span>
+          <div className="flex items-center gap-2.5">
+            <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F3F4F6]">
+              <LayoutTemplate className="h-4 w-4 text-[#E2A84B]" />
+              Select resume template (8 styles)
+            </span>
+            <span className="tabular-metrics border border-[#263345] bg-[#0F1722] px-2 py-0.5 text-[11px] text-[#94A3B8]">
+              {templateOffset + 1} of {RESUME_TEMPLATES.length}
+            </span>
+          </div>
 
           <div className="flex items-center gap-4">
             <button
@@ -1853,146 +1880,168 @@ export function TailoredResumeBuilder({
           </div>
         </div>
 
-        <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
-          {RESUME_TEMPLATES.map((tpl) => {
-            const active = tpl.id === selectedTemplate;
-            return (
-              <button
-                key={tpl.id}
-                type="button"
-                onClick={() => setSelectedTemplate(tpl.id)}
-                className={`border p-3 text-left transition-[transform,border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] active:scale-[0.985] ${
-                  active
-                    ? 'border-[#E2A84B] bg-[#1A2533] ring-1 ring-[#E2A84B]'
-                    : 'border-[#263345] bg-[#0F1722] hover:border-[#E2A84B]/60'
-                }`}
-              >
-                <div className="mb-2.5 overflow-hidden border border-[#263345] bg-[#FDFCF9] text-slate-900">
-                  {tpl.id === 'editorial_split' ? (
-                    <div className="grid grid-cols-3">
-                      <div className="col-span-1 space-y-1.5 border-r-2 border-[#E2A84B] bg-[#0F1722] p-2">
-                        <div className="h-2 w-10 bg-white" />
-                        <div className="h-1.5 w-8 bg-[#E2A84B]" />
-                        <div className="mt-2 h-1 w-7 bg-slate-500" />
-                        <div className="h-1 w-9 bg-slate-500" />
-                      </div>
-                      <div className="col-span-2 space-y-1.5 p-2">
-                        <div className="h-1.5 w-14 bg-slate-900" />
-                        <div className="h-1.5 w-full bg-slate-300" />
-                        <div className="h-1.5 w-5/6 bg-slate-300" />
-                        <div className="pt-1">
-                          <div className="h-1.5 w-12 bg-slate-900" />
+        <div className="flex items-stretch gap-2">
+          <button
+            type="button"
+            onClick={handlePrevTemplate}
+            aria-label="Previous resume template"
+            title="Previous template"
+            className="flex shrink-0 items-center justify-center border border-[#263345] bg-[#0F1722] px-2 text-[#94A3B8] transition-[transform,border-color,color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:bg-[#1A2533] hover:text-[#E2A84B] active:scale-[0.97]"
+          >
+            <ChevronLeft className="h-4 w-4" />
+          </button>
+
+          <div className="grid min-w-0 flex-1 grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+            {visibleTemplates.map((tpl) => {
+              const active = tpl.id === selectedTemplate;
+              return (
+                <button
+                  key={tpl.id}
+                  type="button"
+                  onClick={() => setSelectedTemplate(tpl.id)}
+                  className={`border p-3 text-left transition-[transform,border-color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] active:scale-[0.985] ${
+                    active
+                      ? 'border-[#E2A84B] bg-[#1A2533] ring-1 ring-[#E2A84B]'
+                      : 'border-[#263345] bg-[#0F1722] hover:border-[#E2A84B]/60'
+                  }`}
+                >
+                  <div className="mb-2.5 overflow-hidden border border-[#263345] bg-[#FDFCF9] text-slate-900">
+                    {tpl.id === 'editorial_split' ? (
+                      <div className="grid grid-cols-3">
+                        <div className="col-span-1 space-y-1.5 border-r-2 border-[#E2A84B] bg-[#0F1722] p-2">
+                          <div className="h-2 w-10 bg-white" />
+                          <div className="h-1.5 w-8 bg-[#E2A84B]" />
+                          <div className="mt-2 h-1 w-7 bg-slate-500" />
+                          <div className="h-1 w-9 bg-slate-500" />
                         </div>
-                        <div className="h-1.5 w-full bg-slate-300" />
+                        <div className="col-span-2 space-y-1.5 p-2">
+                          <div className="h-1.5 w-14 bg-slate-900" />
+                          <div className="h-1.5 w-full bg-slate-300" />
+                          <div className="h-1.5 w-5/6 bg-slate-300" />
+                          <div className="pt-1">
+                            <div className="h-1.5 w-12 bg-slate-900" />
+                          </div>
+                          <div className="h-1.5 w-full bg-slate-300" />
+                        </div>
                       </div>
-                    </div>
-                  ) : tpl.id === 'atelier_gold' ? (
-                    <>
-                      <div className="border-b-2 border-[#E2A84B] bg-[#0F1722] px-2.5 py-1.5 text-left">
-                        <div className="text-[10px] font-bold text-white">{tpl.name}</div>
-                        <div className="mt-0.5 h-1 w-12 bg-[#E2A84B]" />
-                      </div>
+                    ) : tpl.id === 'atelier_gold' ? (
+                      <>
+                        <div className="border-b-2 border-[#E2A84B] bg-[#0F1722] px-2.5 py-1.5 text-left">
+                          <div className="text-[10px] font-bold text-white">{tpl.name}</div>
+                          <div className="mt-0.5 h-1 w-12 bg-[#E2A84B]" />
+                        </div>
+                        <div className="space-y-1.5 p-2">
+                          <div className="h-1.5 w-16 bg-slate-800" />
+                          <div className="h-1.5 w-full bg-slate-300" />
+                          <div className="h-1.5 w-5/6 bg-slate-300" />
+                        </div>
+                      </>
+                    ) : tpl.id === 'swiss_grid' ? (
                       <div className="space-y-1.5 p-2">
-                        <div className="h-1.5 w-16 bg-slate-800" />
-                        <div className="h-1.5 w-full bg-slate-300" />
-                        <div className="h-1.5 w-5/6 bg-slate-300" />
-                      </div>
-                    </>
-                  ) : tpl.id === 'swiss_grid' ? (
-                    <div className="space-y-1.5 p-2">
-                      <div className="border-l-2 border-amber-700 pl-1.5">
-                        <div className="text-[10px] font-bold text-slate-900">{tpl.name}</div>
-                      </div>
-                      <div className="bg-[#F4F1EA] px-1.5 py-0.5">
-                        <div className="h-1 w-12 bg-slate-800" />
-                      </div>
-                      <div className="h-1.5 w-full bg-slate-300" />
-                      <div className="h-1.5 w-4/5 bg-slate-300" />
-                    </div>
-                  ) : tpl.id === 'harvard_academic' ? (
-                    <div className="space-y-1.5 p-2">
-                      <div className="border-b border-slate-900 pb-1">
-                        <div className="font-editorial text-[10px] font-bold text-slate-900">
-                          {tpl.name}
+                        <div className="border-l-2 border-amber-700 pl-1.5">
+                          <div className="text-[10px] font-bold text-slate-900">{tpl.name}</div>
                         </div>
-                      </div>
-                      <div className="border-b border-slate-400 pb-0.5">
-                        <div className="h-1 w-14 bg-slate-800" />
-                      </div>
-                      <div className="h-1.5 w-full bg-slate-300" />
-                      <div className="h-1.5 w-5/6 bg-slate-300" />
-                    </div>
-                  ) : tpl.id === 'emerald_ledger' ? (
-                    <div className="border-t-4 border-[#0D2622] p-2">
-                      <div className="text-[10px] font-bold text-[#0D2622]">{tpl.name}</div>
-                      <div className="mt-1 bg-emerald-50 px-1.5 py-0.5">
-                        <div className="h-1 w-12 bg-emerald-800" />
-                      </div>
-                      <div className="mt-1.5 space-y-1">
+                        <div className="bg-[#F4F1EA] px-1.5 py-0.5">
+                          <div className="h-1 w-12 bg-slate-800" />
+                        </div>
                         <div className="h-1.5 w-full bg-slate-300" />
                         <div className="h-1.5 w-4/5 bg-slate-300" />
                       </div>
-                    </div>
-                  ) : tpl.id === 'technical_blueprint' ? (
-                    <div className="space-y-1.5 p-2">
-                      <div className="border border-slate-300 bg-slate-100 px-1.5 py-1">
-                        <div className="font-mono text-[9.5px] font-bold text-slate-900">
-                          {tpl.name}
-                        </div>
-                      </div>
-                      <div className="font-mono text-[8px] font-bold text-slate-500">
-                        01 / STACK
-                      </div>
-                      <div className="h-1.5 w-full bg-slate-300" />
-                      <div className="h-1.5 w-5/6 bg-slate-300" />
-                    </div>
-                  ) : tpl.id === 'executive_right_rail' ? (
-                    <div className="grid grid-cols-3">
-                      <div className="col-span-2 space-y-1.5 p-2">
-                        <div className="h-2 w-12 bg-slate-900" />
-                        <div className="h-1.5 w-full bg-slate-300" />
-                        <div className="h-1.5 w-5/6 bg-slate-300" />
-                        <div className="h-1.5 w-full bg-slate-300" />
-                      </div>
-                      <div className="col-span-1 space-y-1.5 border-l border-[#E2DDD2] bg-[#F4F1EA] p-2">
-                        <div className="h-1.5 w-8 bg-slate-800" />
-                        <div className="h-1 w-9 bg-slate-400" />
-                        <div className="h-1 w-7 bg-slate-400" />
-                        <div className="h-1 w-8 bg-slate-400" />
-                      </div>
-                    </div>
-                  ) : (
-                    <>
-                      <div className="border-b border-slate-900 px-2.5 py-1.5 text-center">
-                        <div className="font-editorial text-[10px] font-bold text-slate-900">
-                          {tpl.name}
-                        </div>
-                      </div>
+                    ) : tpl.id === 'harvard_academic' ? (
                       <div className="space-y-1.5 p-2">
-                        <div className="h-1.5 w-16 bg-slate-800" />
+                        <div className="border-b border-slate-900 pb-1">
+                          <div className="font-editorial text-[10px] font-bold text-slate-900">
+                            {tpl.name}
+                          </div>
+                        </div>
+                        <div className="border-b border-slate-400 pb-0.5">
+                          <div className="h-1 w-14 bg-slate-800" />
+                        </div>
                         <div className="h-1.5 w-full bg-slate-300" />
                         <div className="h-1.5 w-5/6 bg-slate-300" />
-                        <div className="grid grid-cols-3 gap-1 pt-0.5">
-                          <div className="h-1.5 bg-slate-300" />
-                          <div className="h-1.5 bg-slate-300" />
-                          <div className="h-1.5 bg-slate-300" />
+                      </div>
+                    ) : tpl.id === 'emerald_ledger' ? (
+                      <div className="border-t-4 border-[#0D2622] p-2">
+                        <div className="text-[10px] font-bold text-[#0D2622]">{tpl.name}</div>
+                        <div className="mt-1 bg-emerald-50 px-1.5 py-0.5">
+                          <div className="h-1 w-12 bg-emerald-800" />
+                        </div>
+                        <div className="mt-1.5 space-y-1">
+                          <div className="h-1.5 w-full bg-slate-300" />
+                          <div className="h-1.5 w-4/5 bg-slate-300" />
                         </div>
                       </div>
-                    </>
-                  )}
-                </div>
+                    ) : tpl.id === 'technical_blueprint' ? (
+                      <div className="space-y-1.5 p-2">
+                        <div className="border border-slate-300 bg-slate-100 px-1.5 py-1">
+                          <div className="font-mono text-[9.5px] font-bold text-slate-900">
+                            {tpl.name}
+                          </div>
+                        </div>
+                        <div className="font-mono text-[8px] font-bold text-slate-500">
+                          01 / STACK
+                        </div>
+                        <div className="h-1.5 w-full bg-slate-300" />
+                        <div className="h-1.5 w-5/6 bg-slate-300" />
+                      </div>
+                    ) : tpl.id === 'executive_right_rail' ? (
+                      <div className="grid grid-cols-3">
+                        <div className="col-span-2 space-y-1.5 p-2">
+                          <div className="h-2 w-12 bg-slate-900" />
+                          <div className="h-1.5 w-full bg-slate-300" />
+                          <div className="h-1.5 w-5/6 bg-slate-300" />
+                          <div className="h-1.5 w-full bg-slate-300" />
+                        </div>
+                        <div className="col-span-1 space-y-1.5 border-l border-[#E2DDD2] bg-[#F4F1EA] p-2">
+                          <div className="h-1.5 w-8 bg-slate-800" />
+                          <div className="h-1 w-9 bg-slate-400" />
+                          <div className="h-1 w-7 bg-slate-400" />
+                          <div className="h-1 w-8 bg-slate-400" />
+                        </div>
+                      </div>
+                    ) : (
+                      <>
+                        <div className="border-b border-slate-900 px-2.5 py-1.5 text-center">
+                          <div className="font-editorial text-[10px] font-bold text-slate-900">
+                            {tpl.name}
+                          </div>
+                        </div>
+                        <div className="space-y-1.5 p-2">
+                          <div className="h-1.5 w-16 bg-slate-800" />
+                          <div className="h-1.5 w-full bg-slate-300" />
+                          <div className="h-1.5 w-5/6 bg-slate-300" />
+                          <div className="grid grid-cols-3 gap-1 pt-0.5">
+                            <div className="h-1.5 bg-slate-300" />
+                            <div className="h-1.5 bg-slate-300" />
+                            <div className="h-1.5 bg-slate-300" />
+                          </div>
+                        </div>
+                      </>
+                    )}
+                  </div>
 
-                <div className="flex items-center justify-between gap-2">
-                  <span className="truncate text-xs font-semibold text-[#F3F4F6]">
-                    {tpl.name}
-                  </span>
-                  <span className="shrink-0 border border-[#263345] bg-[#131C26] px-1.5 py-0.5 text-[11px] text-[#E2A84B]">
-                    {tpl.badge}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="truncate text-xs font-semibold text-[#F3F4F6]">
+                      {tpl.name}
+                    </span>
+                    <span className="shrink-0 border border-[#263345] bg-[#131C26] px-1.5 py-0.5 text-[11px] text-[#E2A84B]">
+                      {tpl.badge}
+                    </span>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleNextTemplate}
+            aria-label="Next resume template"
+            title="Next template"
+            className="flex shrink-0 items-center justify-center border border-[#263345] bg-[#0F1722] px-2.5 text-[#E2A84B] transition-[transform,border-color,color,background-color] duration-[var(--duration-fast)] ease-[var(--ease-out-quint)] hover:border-[#E2A84B] hover:bg-[#1A2533] active:scale-[0.97]"
+          >
+            <ChevronRight className="h-4 w-4" />
+          </button>
         </div>
       </div>
 
