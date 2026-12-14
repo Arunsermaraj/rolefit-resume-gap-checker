@@ -36,7 +36,11 @@ export type ResumeTemplateId =
   | 'executive_classic'
   | 'atelier_gold'
   | 'editorial_split'
-  | 'swiss_grid';
+  | 'swiss_grid'
+  | 'harvard_academic'
+  | 'emerald_ledger'
+  | 'technical_blueprint'
+  | 'executive_right_rail';
 
 interface StructuredSection {
   title: string;
@@ -77,6 +81,26 @@ export const RESUME_TEMPLATES: {
     id: 'swiss_grid',
     name: 'Modern Swiss Grid',
     badge: 'Section bands',
+  },
+  {
+    id: 'harvard_academic',
+    name: 'Harvard Academic',
+    badge: 'Classic rules',
+  },
+  {
+    id: 'emerald_ledger',
+    name: 'Emerald Ledger',
+    badge: 'Forest & ivory',
+  },
+  {
+    id: 'technical_blueprint',
+    name: 'Technical Blueprint',
+    badge: 'Mono & slate',
+  },
+  {
+    id: 'executive_right_rail',
+    name: 'Executive Right Rail',
+    badge: '68/32 warm rail',
   },
 ];
 
@@ -180,7 +204,6 @@ function normalizeInlineSectionHeadings(rawText: string): string {
     h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   ).join('|');
 
-  // Case-sensitive match for ALL-CAPS or Title-Case headings even when PDF text lacks newlines
   const inlineHeadingRegex = new RegExp(
     `(?:^|\\n|\\s+)(${escapedHeadings})(?=\\s|\\n|:|$)`,
     'g'
@@ -214,7 +237,6 @@ function insertBulletIntoProperSection(
     return list;
   };
 
-  // 1. Place the skill/keyword into TECHNICAL SKILLS / SKILLS
   const skillRegex = new RegExp(
     `\\b${term.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`,
     'i'
@@ -254,7 +276,6 @@ function insertBulletIntoProperSection(
     }
   }
 
-  // 2. If SUMMARY / PROFILE SUMMARY exists, weave keyword in
   headings = getHeadings(lines);
   const summarySection = headings.find((h) =>
     ['PROFESSIONAL SUMMARY', 'PROFILE SUMMARY', 'SUMMARY', 'PROFILE', 'OBJECTIVE'].includes(
@@ -280,7 +301,6 @@ function insertBulletIntoProperSection(
     }
   }
 
-  // 3. Insert the evidence bullet inside the primary EXPERIENCE or PROJECTS section
   if (!preparedText.toLowerCase().includes(cleanBullet.toLowerCase())) {
     headings = getHeadings(lines);
     const workOrProjectSection =
@@ -357,7 +377,6 @@ function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): s
   if (!text) return [];
 
   if (sectionTitle.includes('SKILL')) {
-    // Split inline skill categories (e.g. "Programming Languages: ... AI/ML: ... Cloud (AWS): ...")
     const withCategoryNewlines = text.replace(
       /\s+([A-Z][A-Za-z0-9/()&+\s-]{1,30}:)/g,
       '\n$1'
@@ -397,7 +416,6 @@ function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): s
       .filter(Boolean);
   }
 
-  // Split inline bullets and project/role headers when PDF extraction collapses newlines
   const structuredBody = text
     .replace(/\s*•\s*/g, '\n• ')
     .replace(
@@ -448,7 +466,6 @@ function parseResumeIntoSections(
   let remainingHeaderLines = headerLines.slice(1);
 
   if (headerLines.length === 1) {
-    // Extract leading uppercase candidate name before mixed-case city/contact text
     const upperNameMatch = headerLines[0].match(
       /^([A-Z][A-Z.'-]+(?:\s+[A-Z][A-Z.'-]+){1,3})(?=\s+[A-Z][a-z]|\s+[+|•—-]|\s*$)/
     );
@@ -838,18 +855,42 @@ export function TailoredResumeBuilder({
     const isAtelierGold = selectedTemplate === 'atelier_gold';
     const isSplit = selectedTemplate === 'editorial_split';
     const isSwiss = selectedTemplate === 'swiss_grid';
+    const isHarvard = selectedTemplate === 'harvard_academic';
+    const isEmerald = selectedTemplate === 'emerald_ledger';
+    const isBlueprint = selectedTemplate === 'technical_blueprint';
+    const isRightRail = selectedTemplate === 'executive_right_rail';
+
+    const renderSectionHeaderHtml = (title: string, idx: number) => {
+      if (isSwiss) {
+        return `<div style="background:#F4F1EA;border-left:3px solid #B45309;padding:3px 8px;font-size:10px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#0f172a;margin-bottom:4px;">${escapeHtml(
+          title
+        )}</div>`;
+      }
+      if (isHarvard) {
+        return `<div style="border-bottom:1px solid #0F172A;padding-bottom:2px;font-family:Georgia,serif;font-size:10.5px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#0F172A;margin-bottom:3px;">${escapeHtml(
+          title
+        )}</div>`;
+      }
+      if (isEmerald) {
+        return `<div style="background:#ECFDF5;border-bottom:1.5px solid #065F46;padding:2px 6px;font-size:10px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#064E3B;margin-bottom:4px;">${escapeHtml(
+          title
+        )}</div>`;
+      }
+      if (isBlueprint) {
+        return `<div style="border-bottom:1px solid #CBD5E1;padding-bottom:2px;font-family:Consolas,monospace;font-size:10px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:#1E293B;margin-bottom:3px;"><span style="color:#64748B;">0${
+          idx + 1
+        } / </span>${escapeHtml(title)}</div>`;
+      }
+      return `<div style="border-bottom:1px solid #E2DDD2;padding-bottom:2px;font-size:10.5px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#0f172a;margin-bottom:3px;">${escapeHtml(
+        title
+      )}</div>`;
+    };
 
     const sectionsHtml = structured.sections
       .map(
-        (sec) => `
+        (sec, idx) => `
         <section style="margin-top:9px;">
-          <div style="${
-            isSwiss
-              ? 'background:#F4F1EA;border-left:3px solid #B45309;padding:3px 8px;font-size:10px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#0f172a;margin-bottom:4px;'
-              : 'border-bottom:1px solid #E2DDD2;padding-bottom:2px;font-size:10.5px;font-weight:800;letter-spacing:0.1em;text-transform:uppercase;color:#0f172a;margin-bottom:3px;'
-          }">
-            ${escapeHtml(sec.title)}
-          </div>
+          ${renderSectionHeaderHtml(sec.title, idx)}
           ${renderSectionBodyHtml(sec)}
         </section>
       `
@@ -860,7 +901,9 @@ export function TailoredResumeBuilder({
       structured.contactItems.length > 0
         ? `<div style="display:flex;flex-wrap:wrap;justify-content:${
             isExecClassic ? 'center' : 'flex-start'
-          };gap:16px;font-size:9.5px;color:${
+          };gap:16px;font-size:9.5px;font-family:${
+            isBlueprint ? 'Consolas,monospace' : 'inherit'
+          };color:${
             isAtelierGold ? '#E2E8F0' : '#334155'
           };margin-top:6px;">${structured.contactItems
             .map((item) => `<span>${escapeHtml(item)}</span>`)
@@ -869,6 +912,111 @@ export function TailoredResumeBuilder({
 
     const skillItems =
       structured.sections.find((s) => s.title.includes('SKILL'))?.items.slice(0, 14) || [];
+
+    if (isRightRail) {
+      const sideSections = structured.sections.filter(
+        (s) => s.title.includes('SKILL') || s.title === 'EDUCATION'
+      );
+      const mainSections = structured.sections.filter(
+        (s) => !s.title.includes('SKILL') && s.title !== 'EDUCATION'
+      );
+
+      const pageHtml = `
+        <div style="display:grid;grid-template-columns:68% 32%;min-height:100vh;">
+          <div style="padding:22px 24px;background:#FDFCF9;">
+            <header style="padding-bottom:8px;margin-bottom:8px;border-bottom:2px solid #0F172A;">
+              <div style="font-family:Georgia,serif;font-size:21px;font-weight:800;letter-spacing:0.02em;text-transform:uppercase;color:#0F172A;line-height:1.15;">
+                ${escapeHtml(structured.name)}
+              </div>
+              <div style="font-size:10.5px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:#B45309;margin-top:3px;">
+                ${escapeHtml(structured.headline)}
+              </div>
+            </header>
+            ${mainSections
+              .map(
+                (sec, idx) => `
+              <section style="margin-top:9px;">
+                ${renderSectionHeaderHtml(sec.title, idx)}
+                ${renderSectionBodyHtml(sec)}
+              </section>
+            `
+              )
+              .join('')}
+          </div>
+          <div style="background:#F4F1EA;border-left:1px solid #E2DDD2;padding:22px 16px;">
+            <div style="font-size:9.5px;font-weight:800;letter-spacing:0.1em;color:#0F172A;text-transform:uppercase;border-bottom:1px solid #CBD5E1;padding-bottom:2px;margin-bottom:6px;">
+              Contact
+            </div>
+            ${structured.contactItems
+              .map(
+                (m) =>
+                  `<div style="font-size:9.2px;color:#334155;margin-bottom:4px;line-height:1.35;word-break:break-word;">${escapeHtml(
+                    m
+                  )}</div>`
+              )
+              .join('')}
+            ${sideSections
+              .map(
+                (sec) => `
+              <div style="margin-top:14px;">
+                <div style="font-size:9.5px;font-weight:800;letter-spacing:0.1em;color:#0F172A;text-transform:uppercase;border-bottom:1px solid #CBD5E1;padding-bottom:2px;margin-bottom:5px;">
+                  ${escapeHtml(sec.title)}
+                </div>
+                ${sec.items
+                  .map(
+                    (line) =>
+                      `<div style="font-size:9.2px;color:#1E293B;margin-bottom:3.5px;line-height:1.38;">${escapeHtml(
+                        line
+                      )}</div>`
+                  )
+                  .join('')}
+              </div>
+            `
+              )
+              .join('')}
+          </div>
+        </div>
+      `;
+
+      return `<!DOCTYPE html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+    <title>${escapeHtml(structured.name)} — Resume</title>
+    <style>
+      @page { size: A4 portrait; margin: 0; }
+      *, *::before, *::after { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+      html, body { margin: 0; padding: 0; background: #FDFCF9; font-family: 'Segoe UI', Inter, Arial, sans-serif; color: #0F172A; }
+    </style>
+  </head>
+  <body>${pageHtml}</body>
+</html>`;
+    }
+
+    const headerStyle = isAtelierGold
+      ? 'background:#0F1722;color:#FFFFFF;padding:16px 20px;margin-bottom:10px;border-bottom:3px solid #E2A84B;'
+      : isExecClassic
+        ? 'text-align:center;padding-bottom:10px;margin-bottom:8px;border-bottom:2px solid #0F172A;'
+        : isHarvard
+          ? 'padding-bottom:8px;margin-bottom:8px;border-bottom:1.5px solid #0F172A;'
+          : isEmerald
+            ? 'border-top:4px solid #0D2622;padding-top:10px;padding-bottom:8px;margin-bottom:8px;border-bottom:1px solid #A7F3D0;'
+            : isBlueprint
+              ? 'background:#F8FAFC;border:1px solid #CBD5E1;padding:12px 14px;margin-bottom:8px;'
+              : 'padding-bottom:8px;margin-bottom:8px;border-left:4px solid #B45309;padding-left:12px;';
+
+    const nameFont =
+      isExecClassic || isHarvard
+        ? 'Georgia, serif'
+        : "'Segoe UI', Inter, Arial, sans-serif";
+
+    const headlineColor = isAtelierGold
+      ? '#E2A84B'
+      : isEmerald
+        ? '#065F46'
+        : isBlueprint
+          ? '#334155'
+          : '#B45309';
 
     const pageHtml = isSplit
       ? `
@@ -913,23 +1061,15 @@ export function TailoredResumeBuilder({
       `
       : `
         <div style="padding:22px 30px;background:#FDFCF9;min-height:100vh;">
-          <header style="${
-            isAtelierGold
-              ? 'background:#0F1722;color:#FFFFFF;padding:16px 20px;margin-bottom:10px;border-bottom:3px solid #E2A84B;'
-              : isExecClassic
-                ? 'text-align:center;padding-bottom:10px;margin-bottom:8px;border-bottom:2px solid #0F172A;'
-                : 'padding-bottom:8px;margin-bottom:8px;border-left:4px solid #B45309;padding-left:12px;'
-          }">
-            <div style="font-family:${
-              isExecClassic ? 'Georgia, serif' : "'Segoe UI', Inter, Arial, sans-serif"
-            };font-size:22px;font-weight:800;letter-spacing:0.03em;text-transform:uppercase;color:${
+          <header style="${headerStyle}">
+            <div style="font-family:${nameFont};font-size:22px;font-weight:800;letter-spacing:0.03em;text-transform:uppercase;color:${
               isAtelierGold ? '#FFFFFF' : '#0F172A'
             };line-height:1.15;">
               ${escapeHtml(structured.name)}
             </div>
-            <div style="font-size:11px;font-weight:700;letter-spacing:0.06em;text-transform:uppercase;color:${
-              isAtelierGold ? '#E2A84B' : '#B45309'
-            };margin-top:3px;">
+            <div style="font-size:11px;font-weight:700;font-family:${
+              isBlueprint ? 'Consolas,monospace' : 'inherit'
+            };letter-spacing:0.06em;text-transform:uppercase;color:${headlineColor};margin-top:3px;">
               ${escapeHtml(structured.headline)}
             </div>
             ${contactRowHtml}
@@ -1211,6 +1351,63 @@ export function TailoredResumeBuilder({
     );
   };
 
+  const renderSectionHeadingBadge = (title: string, idx: number, isFullModal: boolean) => {
+    if (selectedTemplate === 'swiss_grid') {
+      return (
+        <div
+          className={`border-l-2 border-amber-700 bg-[#F4F1EA] px-2.5 py-1 font-extrabold tracking-widest text-slate-900 uppercase ${
+            isFullModal ? 'text-[11px]' : 'text-[10px]'
+          }`}
+        >
+          {title}
+        </div>
+      );
+    }
+    if (selectedTemplate === 'harvard_academic') {
+      return (
+        <div
+          className={`font-editorial border-b border-slate-900 pb-0.5 font-bold tracking-wider text-slate-900 uppercase ${
+            isFullModal ? 'text-[11.5px]' : 'text-[10.5px]'
+          }`}
+        >
+          {title}
+        </div>
+      );
+    }
+    if (selectedTemplate === 'emerald_ledger') {
+      return (
+        <div
+          className={`border-b border-emerald-800/40 bg-emerald-50/80 px-2 py-0.5 font-extrabold tracking-widest text-emerald-950 uppercase ${
+            isFullModal ? 'text-[11px]' : 'text-[10px]'
+          }`}
+        >
+          {title}
+        </div>
+      );
+    }
+    if (selectedTemplate === 'technical_blueprint') {
+      return (
+        <div
+          className={`border-b border-slate-300 pb-0.5 font-mono font-bold tracking-wider text-slate-900 uppercase ${
+            isFullModal ? 'text-[11px]' : 'text-[10px]'
+          }`}
+        >
+          <span className="text-slate-400">0{idx + 1} / </span>
+          {title}
+        </div>
+      );
+    }
+    return (
+      <div
+        className={`border-b border-[#E2DDD2] pb-0.5 font-extrabold tracking-widest text-slate-900 uppercase ${
+          isFullModal ? 'text-[11.5px]' : 'text-[10.5px]'
+        }`}
+      >
+        {title}
+      </div>
+    );
+  };
+
   const renderA4SheetContent = (isFullModal: boolean) => {
     const skillItems =
       structured.sections.find((s) => s.title.includes('SKILL'))?.items.slice(0, 14) || [];
@@ -1268,15 +1465,9 @@ export function TailoredResumeBuilder({
               isFullModal ? 'p-8' : 'p-3 sm:p-4'
             }`}
           >
-            {structured.sections.map((sec) => (
+            {structured.sections.map((sec, idx) => (
               <div key={sec.title}>
-                <div
-                  className={`border-b border-[#E2DDD2] pb-0.5 font-extrabold tracking-widest text-slate-900 uppercase ${
-                    isFullModal ? 'text-[11.5px]' : 'text-[10.5px]'
-                  }`}
-                >
-                  {sec.title}
-                </div>
+                {renderSectionHeadingBadge(sec.title, idx, isFullModal)}
                 {sec.title.includes('SKILL') ? (
                   renderSkillBlock(sec.items, isFullModal)
                 ) : (
@@ -1313,32 +1504,162 @@ export function TailoredResumeBuilder({
       );
     }
 
+    if (selectedTemplate === 'executive_right_rail') {
+      const sideSections = structured.sections.filter(
+        (s) => s.title.includes('SKILL') || s.title === 'EDUCATION'
+      );
+      const mainSections = structured.sections.filter(
+        (s) => !s.title.includes('SKILL') && s.title !== 'EDUCATION'
+      );
+
+      return (
+        <div
+          className={`grid grid-cols-12 ${
+            isFullModal ? 'min-h-[1123px]' : 'min-h-full'
+          }`}
+        >
+          <div
+            className={`col-span-8 space-y-3 ${
+              isFullModal ? 'p-8' : 'p-3.5 sm:p-5'
+            }`}
+          >
+            <div className="border-b-2 border-slate-900 pb-2.5">
+              <div
+                className={`font-editorial font-extrabold tracking-wide text-slate-900 uppercase ${
+                  isFullModal ? 'text-2xl' : 'text-base sm:text-lg'
+                }`}
+              >
+                {structured.name}
+              </div>
+              <div className="mt-1 text-xs font-bold tracking-wider text-amber-800 uppercase">
+                {structured.headline}
+              </div>
+            </div>
+
+            {mainSections.map((sec, idx) => (
+              <div key={sec.title}>
+                {renderSectionHeadingBadge(sec.title, idx, isFullModal)}
+                <div
+                  className={`mt-1.5 space-y-1.5 text-slate-800 ${
+                    isFullModal ? 'text-[11.5px] leading-relaxed' : 'text-[10.5px] leading-snug'
+                  }`}
+                >
+                  {sec.items.map((line, i) => {
+                    const isBoldHead = isProjectOrRoleHeader(line);
+                    const isHighlighted = !isFullModal && isLineHighlighted(line);
+                    return (
+                      <p
+                        key={i}
+                        data-newly-added={isHighlighted ? 'true' : undefined}
+                        className={`${
+                          isBoldHead ? 'pt-1 font-bold text-slate-900' : ''
+                        } ${
+                          isHighlighted
+                            ? 'animate-proof-bullet animate-proof-highlight px-1 py-0.5'
+                            : ''
+                        }`}
+                      >
+                        {line}
+                      </p>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+
+          <div
+            className={`col-span-4 space-y-4 border-l border-[#E2DDD2] bg-[#F4F1EA] text-slate-800 ${
+              isFullModal ? 'p-6' : 'p-3 sm:p-4'
+            }`}
+          >
+            <div>
+              <div className="border-b border-slate-300 pb-0.5 text-[10px] font-extrabold tracking-widest text-slate-900 uppercase">
+                Contact
+              </div>
+              <div
+                className={`mt-1.5 space-y-1 break-words text-slate-700 ${
+                  isFullModal ? 'text-[11px]' : 'text-[9.5px]'
+                }`}
+              >
+                {structured.contactItems.map((m, idx) => (
+                  <div key={idx}>{m}</div>
+                ))}
+              </div>
+            </div>
+
+            {sideSections.map((sec) => (
+              <div key={sec.title}>
+                <div className="border-b border-slate-300 pb-0.5 text-[10px] font-extrabold tracking-widest text-slate-900 uppercase">
+                  {sec.title}
+                </div>
+                <div
+                  className={`mt-1.5 space-y-1.5 text-slate-800 ${
+                    isFullModal ? 'text-[11px] leading-snug' : 'text-[9.5px] leading-snug'
+                  }`}
+                >
+                  {sec.items.map((line, i) => {
+                    const skillHit = !isFullModal && isSkillHighlighted(line);
+                    return (
+                      <div
+                        key={i}
+                        className={
+                          skillHit
+                            ? 'animate-proof-bullet animate-proof-highlight px-1 font-semibold text-amber-950'
+                            : ''
+                        }
+                      >
+                        {line}
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      );
+    }
+
+    const headerWrapperClass =
+      selectedTemplate === 'atelier_gold'
+        ? 'mb-4 border-b-2 border-[#E2A84B] bg-[#0F1722] p-5 text-white'
+        : selectedTemplate === 'executive_classic'
+          ? 'mb-4 border-b-2 border-slate-900 pb-3.5 text-center'
+          : selectedTemplate === 'harvard_academic'
+            ? 'mb-4 border-b border-slate-900 pb-3 text-left'
+            : selectedTemplate === 'emerald_ledger'
+              ? 'mb-4 border-t-4 border-[#0D2622] border-b border-emerald-200 pt-3 pb-3'
+              : selectedTemplate === 'technical_blueprint'
+                ? 'mb-4 border border-slate-300 bg-slate-50/90 p-4'
+                : 'mb-4 border-l-4 border-amber-700 pl-3.5';
+
+    const nameClass =
+      selectedTemplate === 'executive_classic' || selectedTemplate === 'harvard_academic'
+        ? 'font-editorial'
+        : '';
+
+    const headlineColorClass =
+      selectedTemplate === 'atelier_gold'
+        ? 'text-[#E2A84B]'
+        : selectedTemplate === 'emerald_ledger'
+          ? 'text-emerald-800'
+          : selectedTemplate === 'technical_blueprint'
+            ? 'font-mono text-slate-700'
+            : 'text-amber-800';
+
     return (
       <div className={isFullModal ? 'p-10' : 'p-4 sm:p-6'}>
-        <div
-          className={
-            selectedTemplate === 'atelier_gold'
-              ? 'mb-4 border-b-2 border-[#E2A84B] bg-[#0F1722] p-5 text-white'
-              : selectedTemplate === 'executive_classic'
-                ? 'mb-4 border-b-2 border-slate-900 pb-3.5 text-center'
-                : 'mb-4 border-l-4 border-amber-700 pl-3.5'
-          }
-        >
+        <div className={headerWrapperClass}>
           <div
             className={`font-extrabold tracking-wide uppercase ${
               isFullModal ? 'text-2xl' : 'text-lg sm:text-xl'
-            } ${selectedTemplate === 'executive_classic' ? 'font-editorial' : ''}`}
+            } ${nameClass}`}
           >
             {structured.name}
           </div>
           <div
-            className={`mt-1 font-bold tracking-wider uppercase ${
-              isFullModal ? 'text-xs' : 'text-xs'
-            } ${
-              selectedTemplate === 'atelier_gold'
-                ? 'text-[#E2A84B]'
-                : 'text-amber-800'
-            }`}
+            className={`mt-1 text-xs font-bold tracking-wider uppercase ${headlineColorClass}`}
           >
             {structured.headline}
           </div>
@@ -1350,7 +1671,9 @@ export function TailoredResumeBuilder({
             } ${
               selectedTemplate === 'atelier_gold'
                 ? 'text-slate-300'
-                : 'text-slate-700'
+                : selectedTemplate === 'technical_blueprint'
+                  ? 'font-mono text-slate-600'
+                  : 'text-slate-700'
             }`}
           >
             {structured.contactItems.map((m, idx) => (
@@ -1360,21 +1683,9 @@ export function TailoredResumeBuilder({
         </div>
 
         <div className={isFullModal ? 'space-y-4' : 'space-y-3'}>
-          {structured.sections.map((sec) => (
+          {structured.sections.map((sec, idx) => (
             <div key={sec.title}>
-              <div
-                className={
-                  selectedTemplate === 'swiss_grid'
-                    ? `border-l-2 border-amber-700 bg-[#F4F1EA] px-2.5 py-1 font-extrabold tracking-widest text-slate-900 uppercase ${
-                        isFullModal ? 'text-[11px]' : 'text-[10px]'
-                      }`
-                    : `border-b border-[#E2DDD2] pb-0.5 font-extrabold tracking-widest text-slate-900 uppercase ${
-                        isFullModal ? 'text-[11.5px]' : 'text-[10.5px]'
-                      }`
-                }
-              >
-                {sec.title}
-              </div>
+              {renderSectionHeadingBadge(sec.title, idx, isFullModal)}
               {sec.title.includes('SKILL') ? (
                 renderSkillBlock(sec.items, isFullModal)
               ) : (
@@ -1437,7 +1748,7 @@ export function TailoredResumeBuilder({
             Typeset and export one-page resume
           </h2>
           <p className="mt-1 max-w-[56ch] text-xs leading-relaxed text-[#94A3B8]">
-            Insert missing requirement bullets into your experience &amp; projects, switch between four executive templates, and export in PDF, LaTeX, Word, or plain text.
+            Insert missing requirement bullets into your experience &amp; projects, switch between eight executive templates, and export in PDF, LaTeX, Word, or plain text.
           </p>
         </div>
 
@@ -1504,12 +1815,12 @@ export function TailoredResumeBuilder({
         </div>
       </div>
 
-      {/* 4 Redesigned Template Selector Cards */}
+      {/* 8 Executive Template Selector Cards */}
       <div>
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <span className="flex items-center gap-1.5 text-xs font-semibold text-[#F3F4F6]">
             <LayoutTemplate className="h-4 w-4 text-[#E2A84B]" />
-            Select resume template
+            Select resume template (8 styles)
           </span>
 
           <div className="flex items-center gap-4">
@@ -1597,6 +1908,58 @@ export function TailoredResumeBuilder({
                       </div>
                       <div className="h-1.5 w-full bg-slate-300" />
                       <div className="h-1.5 w-4/5 bg-slate-300" />
+                    </div>
+                  ) : tpl.id === 'harvard_academic' ? (
+                    <div className="space-y-1.5 p-2">
+                      <div className="border-b border-slate-900 pb-1">
+                        <div className="font-editorial text-[10px] font-bold text-slate-900">
+                          {tpl.name}
+                        </div>
+                      </div>
+                      <div className="border-b border-slate-400 pb-0.5">
+                        <div className="h-1 w-14 bg-slate-800" />
+                      </div>
+                      <div className="h-1.5 w-full bg-slate-300" />
+                      <div className="h-1.5 w-5/6 bg-slate-300" />
+                    </div>
+                  ) : tpl.id === 'emerald_ledger' ? (
+                    <div className="border-t-4 border-[#0D2622] p-2">
+                      <div className="text-[10px] font-bold text-[#0D2622]">{tpl.name}</div>
+                      <div className="mt-1 bg-emerald-50 px-1.5 py-0.5">
+                        <div className="h-1 w-12 bg-emerald-800" />
+                      </div>
+                      <div className="mt-1.5 space-y-1">
+                        <div className="h-1.5 w-full bg-slate-300" />
+                        <div className="h-1.5 w-4/5 bg-slate-300" />
+                      </div>
+                    </div>
+                  ) : tpl.id === 'technical_blueprint' ? (
+                    <div className="space-y-1.5 p-2">
+                      <div className="border border-slate-300 bg-slate-100 px-1.5 py-1">
+                        <div className="font-mono text-[9.5px] font-bold text-slate-900">
+                          {tpl.name}
+                        </div>
+                      </div>
+                      <div className="font-mono text-[8px] font-bold text-slate-500">
+                        01 / STACK
+                      </div>
+                      <div className="h-1.5 w-full bg-slate-300" />
+                      <div className="h-1.5 w-5/6 bg-slate-300" />
+                    </div>
+                  ) : tpl.id === 'executive_right_rail' ? (
+                    <div className="grid grid-cols-3">
+                      <div className="col-span-2 space-y-1.5 p-2">
+                        <div className="h-2 w-12 bg-slate-900" />
+                        <div className="h-1.5 w-full bg-slate-300" />
+                        <div className="h-1.5 w-5/6 bg-slate-300" />
+                        <div className="h-1.5 w-full bg-slate-300" />
+                      </div>
+                      <div className="col-span-1 space-y-1.5 border-l border-[#E2DDD2] bg-[#F4F1EA] p-2">
+                        <div className="h-1.5 w-8 bg-slate-800" />
+                        <div className="h-1 w-9 bg-slate-400" />
+                        <div className="h-1 w-7 bg-slate-400" />
+                        <div className="h-1 w-8 bg-slate-400" />
+                      </div>
                     </div>
                   ) : (
                     <>
