@@ -22,9 +22,31 @@ export const viewport: Viewport = {
 };
 
 export const metadata: Metadata = {
-  title: 'RoleFit — Executive Resume Alignment & Typesetting Studio',
+  metadataBase: new URL('https://rolefit-resume-gap-checker.vercel.app'),
+  title: 'RoleFit — Resume & Job-Description Keyword Gap Checker',
   description:
-    'Audit your resume against any job description, verify skill evidence, and export a formatted one-page PDF directly in your browser.',
+    'RoleFit is a privacy-first resume gap checker and executive typesetting studio. Audit your resume against any job description, verify skill evidence, and export a formatted one-page PDF directly in your browser.',
+  keywords: [
+    'RoleFit',
+    'RoleFit resume gap checker',
+    'resume keyword gap checker',
+    'ATS resume checker',
+    'resume alignment studio',
+  ],
+  alternates: {
+    canonical: '/',
+  },
+  openGraph: {
+    title: 'RoleFit — Resume & Job-Description Keyword Gap Checker',
+    description:
+      'Audit your resume against any job description, verify skill evidence, and export a formatted one-page PDF directly in your browser.',
+    url: 'https://rolefit-resume-gap-checker.vercel.app',
+    siteName: 'RoleFit',
+    type: 'website',
+  },
+  verification: {
+    google: 'PASTE_YOUR_GOOGLE_VERIFICATION_CODE_HERE',
+  },
 };
 
 export default function RootLayout({
