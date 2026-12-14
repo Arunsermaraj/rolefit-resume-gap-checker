@@ -45,7 +45,7 @@ export const metadata: Metadata = {
     type: 'website',
   },
   verification: {
-    google: 'PASTE_YOUR_GOOGLE_VERIFICATION_CODE_HERE',
+    google: '<meta name="google-site-verification" content="3E59CspA3ippinlDeAUvkAJe855KhwjfsxoJ-nMG2_s" />',
   },
 };
 
