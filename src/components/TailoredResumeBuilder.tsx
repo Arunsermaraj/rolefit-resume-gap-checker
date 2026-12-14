@@ -89,6 +89,7 @@ const KNOWN_SECTION_HEADINGS = [
   'EXPERIENCE & PROJECTS',
   'TECHNICAL SKILLS',
   'WORK EXPERIENCE',
+  'PROFILE SUMMARY',
   'CERTIFICATIONS',
   'ACHIEVEMENTS',
   'INTERNSHIPS',
@@ -101,6 +102,31 @@ const KNOWN_SECTION_HEADINGS = [
   'OBJECTIVE',
   'SKILLS',
 ];
+
+const TITLE_CASE_HEADINGS = [
+  'Laboratory & Practical Work',
+  'Professional Experience',
+  'Additional Information',
+  'Professional Summary',
+  'Projects & Research',
+  'Experience & Projects',
+  'Technical Skills',
+  'Work Experience',
+  'Profile Summary',
+  'Certifications',
+  'Achievements',
+  'Internships',
+  'Experience',
+  'Education',
+  'About Me',
+  'Projects',
+  'Summary',
+  'Profile',
+  'Objective',
+  'Skills',
+];
+
+const ALL_HEADING_VARIANTS = [...KNOWN_SECTION_HEADINGS, ...TITLE_CASE_HEADINGS];
 
 function inferPackForTerm(item: KeywordResult): TemplatePack {
   const lower = item.term.toLowerCase();
@@ -150,33 +176,20 @@ function normalizeSectionHeading(line: string): string | null {
 }
 
 function normalizeInlineSectionHeadings(rawText: string): string {
-  const escapedHeadings = KNOWN_SECTION_HEADINGS.map((h) =>
+  const escapedHeadings = ALL_HEADING_VARIANTS.map((h) =>
     h.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
   ).join('|');
 
-  // Standalone Title-Case or ALL-CAPS section headings
-  const standaloneHeadingRegex = new RegExp(
-    `(?:^|\\n)\\s*(${escapedHeadings})\\s*:?\\s*(?=\\n|$)`,
-    'gi'
-  );
-
-  let normalized = rawText.replace(
-    standaloneHeadingRegex,
-    (_, heading: string) => `\n${heading.toUpperCase()}\n`
-  );
-
-  // Inline ALL-CAPS headings when PDF text extraction merges lines
-  const inlineUpperHeadingRegex = new RegExp(
+  // Case-sensitive match for ALL-CAPS or Title-Case headings even when PDF text lacks newlines
+  const inlineHeadingRegex = new RegExp(
     `(?:^|\\n|\\s+)(${escapedHeadings})(?=\\s|\\n|:|$)`,
     'g'
   );
 
-  normalized = normalized.replace(
-    inlineUpperHeadingRegex,
-    (_, heading: string) => `\n${heading}\n`
-  );
-
-  return normalized.replace(/\n{3,}/g, '\n\n').trim();
+  return rawText
+    .replace(inlineHeadingRegex, (_, heading: string) => `\n${heading.toUpperCase()}\n`)
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 }
 
 function insertBulletIntoProperSection(
@@ -241,10 +254,12 @@ function insertBulletIntoProperSection(
     }
   }
 
-  // 2. If SUMMARY / PROFESSIONAL SUMMARY exists, weave keyword in
+  // 2. If SUMMARY / PROFILE SUMMARY exists, weave keyword in
   headings = getHeadings(lines);
   const summarySection = headings.find((h) =>
-    ['PROFESSIONAL SUMMARY', 'SUMMARY', 'PROFILE', 'OBJECTIVE'].includes(h.heading)
+    ['PROFESSIONAL SUMMARY', 'PROFILE SUMMARY', 'SUMMARY', 'PROFILE', 'OBJECTIVE'].includes(
+      h.heading
+    )
   );
   if (summarySection) {
     const sumPos = headings.indexOf(summarySection);
@@ -341,14 +356,19 @@ function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): s
 
   if (!text) return [];
 
-  const existingLines = text
-    .split(/\r?\n/)
-    .map((l) => l.trim())
-    .filter(Boolean);
-
   if (sectionTitle.includes('SKILL')) {
-    if (existingLines.some((l) => l.includes(':'))) {
-      return existingLines;
+    // Split inline skill categories (e.g. "Programming Languages: ... AI/ML: ... Cloud (AWS): ...")
+    const withCategoryNewlines = text.replace(
+      /\s+([A-Z][A-Za-z0-9/()&+\s-]{1,30}:)/g,
+      '\n$1'
+    );
+    const categoryLines = withCategoryNewlines
+      .split(/\r?\n/)
+      .map((l) => l.trim())
+      .filter(Boolean);
+
+    if (categoryLines.some((l) => l.includes(':'))) {
+      return categoryLines;
     }
 
     const cleaned = text
@@ -365,40 +385,34 @@ function splitParagraphIntoCleanLines(sectionTitle: string, rawBlock: string): s
   }
 
   if (sectionTitle.includes('EDUCATION')) {
-    let edu = existingLines.join('\n');
-    edu = edu
-      .replace(/(VIT Bhopal University)/gi, '\n$1')
+    const edu = text
+      .replace(/(VIT Bhopal University|Vellore Institute of Technology)/gi, '\n$1')
       .replace(/(Bhopal, Madhya Pradesh)/gi, ' — $1')
-      .replace(/(Integrated M\.?\s*Tech[^•\n]*)/gi, '\n$1')
+      .replace(/\s+(Integrated M\.?\s*Tech[^•\n]*|B\.?\s*Tech[^•\n]*)/gi, '\n$1')
+      .replace(/\s+(CGPA:\s*[\d./]+|GPA:\s*[\d./]+)/gi, '\n$1')
       .replace(/(Relevant Coursework:)/gi, '\n• $1');
     return edu
-      .split('\n')
+      .split(/\r?\n/)
       .map((l) => l.trim())
       .filter(Boolean);
   }
 
-  if (
-    sectionTitle.includes('PROJECT') ||
-    sectionTitle.includes('EXPERIENCE') ||
-    sectionTitle.includes('LABORATORY')
-  ) {
-    let proj = existingLines.join('\n');
-    proj = proj
-      .replace(
-        /\s+(ReaperSeal FraudNet|RoleFit\s*[—-]|EPICS Project\s*[—-])/g,
-        '\n$1'
-      )
-      .replace(
-        /\.\s+(Architected|Benchmarked|Built|Implemented|Led|Executed|Designed|Streamlined|Coordinated|Provided|Developed|Engineered|Partnered)\b/g,
-        '.\n• $1'
-      );
-    return proj
-      .split('\n')
-      .map((l) => l.trim())
-      .filter(Boolean);
-  }
+  // Split inline bullets and project/role headers when PDF extraction collapses newlines
+  const structuredBody = text
+    .replace(/\s*•\s*/g, '\n• ')
+    .replace(
+      /\s+(ReaperSeal FraudNet|RoleFit\s*[—-]|EPICS Project\s*[—-]|VITKULT Club[^\n]*|Trilo Automation[^\n]*|Edge AI Voice Assistant[^\n]*|Skin Disease Prediction[^\n]*|AI-Powered Adaptive[^\n]*)/g,
+      '\n$1'
+    )
+    .replace(
+      /\.\s+(Architected|Benchmarked|Built|Implemented|Led|Executed|Designed|Streamlined|Coordinated|Provided|Developed|Engineered|Partnered)\b/g,
+      '.\n• $1'
+    );
 
-  return existingLines;
+  return structuredBody
+    .split(/\r?\n/)
+    .map((l) => l.trim())
+    .filter(Boolean);
 }
 
 function parseResumeIntoSections(
@@ -434,26 +448,29 @@ function parseResumeIntoSections(
   let remainingHeaderLines = headerLines.slice(1);
 
   if (headerLines.length === 1) {
-    const upperNameMatch = headerLines[0].match(/^([A-Z]{2,}(?:\s+[A-Z]{1,}){1,3})\b/);
+    // Extract leading uppercase candidate name before mixed-case city/contact text
+    const upperNameMatch = headerLines[0].match(
+      /^([A-Z][A-Z.'-]+(?:\s+[A-Z][A-Z.'-]+){1,3})(?=\s+[A-Z][a-z]|\s+[+|•—-]|\s*$)/
+    );
     if (upperNameMatch) {
       name = upperNameMatch[1].trim();
       const rest = headerLines[0].slice(upperNameMatch[0].length).trim();
       remainingHeaderLines = rest ? [rest] : [];
+    } else if (name.length > 45) {
+      name = name.slice(0, 45).trim();
     }
+  } else if (name.length > 45) {
+    name = name.slice(0, 45).trim();
   }
 
   const remainingHeader = remainingHeaderLines.join(' | ');
   const contactItems: string[] = [];
 
-  const cityLine = remainingHeaderLines.find(
-    (l) =>
-      /,/.test(l) &&
-      !/@/.test(l) &&
-      !/http|github|linkedin/i.test(l) &&
-      l.length <= 48
+  const cityMatch = remainingHeader.match(
+    /([A-Z][a-zA-Z\s]+,\s*[A-Z][a-zA-Z\s]+(?:,\s*[A-Z][a-zA-Z\s]+)?)/
   );
-  if (cityLine) {
-    contactItems.push(cityLine.replace(/Reg\.?\s*No\.?:.*$/i, '').trim());
+  if (cityMatch) {
+    contactItems.push(cityMatch[1].replace(/Reg\.?\s*No\.?:.*$/i, '').trim());
   }
 
   const emailMatch = remainingHeader.match(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/);
@@ -463,10 +480,18 @@ function parseResumeIntoSections(
   if (phoneMatch) contactItems.push(phoneMatch[0].trim());
 
   const githubMatch = remainingHeader.match(/github\.com\/[A-Za-z0-9_-]+/i);
-  if (githubMatch) contactItems.push(githubMatch[0]);
+  if (githubMatch) {
+    contactItems.push(githubMatch[0]);
+  } else if (/\bGitHub\b/i.test(remainingHeader)) {
+    contactItems.push('GitHub');
+  }
+
+  if (/\bLinkedIn\b/i.test(remainingHeader) && contactItems.length < 4) {
+    contactItems.push('LinkedIn');
+  }
 
   const regMatch = remainingHeader.match(/Reg\.?\s*No\.?:\s*[A-Z0-9]+/i);
-  if (regMatch) contactItems.push(regMatch[0].trim());
+  if (regMatch && contactItems.length < 4) contactItems.push(regMatch[0].trim());
 
   if (contactItems.length === 0 && remainingHeader) {
     remainingHeader
